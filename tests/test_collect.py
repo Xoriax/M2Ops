@@ -25,7 +25,7 @@ def state(conn, name="Demo"):
 
 
 def raw_files(root):
-    return sorted((root / "articles_bruts").rglob("*.json"))
+    return sorted((root / "bronze" / "articles_bruts").rglob("*.json"))
 
 
 def test_two_runs_create_no_duplicate(conn, feed_server, tmp_path):
@@ -35,7 +35,7 @@ def test_two_runs_create_no_duplicate(conn, feed_server, tmp_path):
     second = collect.run(conn, store, sources, NOW + STEP)
 
     assert first["counters"]["written"] == len(before) == 2
-    assert second["counters"]["written"] == 0 and second["counters"]["silver"] == 0
+    assert second["counters"]["written"] == 0
     assert second["counters"]["ignored"] == second["counters"]["received"] == 3
     assert {p: p.read_bytes() for p in raw_files(tmp_path)} == before
 
@@ -146,6 +146,7 @@ def test_main_reports_database_failure(tmp_path, monkeypatch):
 
 
 def test_cronicle_schedule_is_every_30_minutes():
-    event = runpy.run_path(str(ROOT / "infra" / "cronicle" / "bootstrap_event.py"))["EVENT"]
+    quality, event = runpy.run_path(str(ROOT / "infra" / "cronicle" / "bootstrap_event.py"))["EVENTS"]
+    assert event["chain"] == event["chain_error"] == quality["id"] and quality["timing"] is False
     assert event["timing"] == {"minutes": [0, 30]}  # sans "hours" : toutes les heures
     assert event["enabled"] == 1 and event["max_children"] == 1
