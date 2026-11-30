@@ -66,6 +66,7 @@ def main():
         print(f"{s['name']}: {rep['status']} ({rep['entries']} entrees)")
 
     new = store.append_silver(day, all_rows)
+    store.write_items(day, all_rows)
     store.write_state("etags.json", etags)
     ok = any(r["status"] in ("ok", "not_modified") for r in reports.values())
     store.write_state("last_run.json", {

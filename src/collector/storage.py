@@ -1,4 +1,4 @@
-"""Stockage bronze/silver. Interface isolee : remplacable par MinIO/SQL sans toucher collect.py."""
+"""Stockage bronze/silver et items JSON. Interface isolee : remplacable par MinIO/SQL sans toucher collect.py."""
 import csv
 import json
 import os
@@ -52,6 +52,15 @@ class FileStorage:
                 w.writeheader()
             w.writerows(new)
         return len(new)
+
+    def write_items(self, day, rows):
+        """Ecrit en JSON les items parses du jour : fusion avec le fichier existant, un seul par url_hash."""
+        path = self.root / "items" / f"{day}.json"
+        previous = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+        unique = {}
+        for r in [*previous, *rows]:
+            unique.setdefault(r["url_hash"], r)
+        _atomic_write(path, json.dumps(list(unique.values()), ensure_ascii=False, indent=2))
 
     def read_state(self, name):
         p = self.root / "state" / name
