@@ -75,6 +75,12 @@ Choix à connaître :
 
 Après un changement de règle : `docker compose exec cronicle python -m quality.pipeline --rejouer`.
 
+### Journal des ajustements
+
+| Date | Règle | Changement | Pourquoi |
+|---|---|---|---|
+| 30 novembre 2026 | `R05_commercial` | Le motif « nombre + deals you » accepte un `+` après le nombre | « Travel Tuesday is almost here! Here are 15+ travel deals you can’t miss this week » (Plain Dealer) était gardé |
+
 ## Contrôles de qualité
 
 Ils tournent après chaque collecte (événement Cronicle `gazettequalite`, enchaîné par `chain` et `chain_error`). La CI, elle, teste le code des règles sur une fixture.

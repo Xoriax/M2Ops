@@ -74,13 +74,14 @@ motifs = [
   { lien = '''/(shopping|buyside|betting)/''' },
   { lien = '''pagesix\.com/style/.*(sale|deals?|cyber-monday|black-friday)''' },
   { titre = '''\b(gift (guide|list)s?|(promo|referral|bonus|coupon) codes?)\b''' },
-  { titre = '''\b\d+ .{0,30}\bdeals you\b''' },
+  { titre = '''\b\d+\+? .{0,30}\bdeals you\b''' },
   { titre = '''\b(best|top) .{0,40}\b(cyber monday|black friday|prime day)\b|\b(cyber monday|black friday|prime day)\b.{0,40}\bdeals? (under|to shop|up to|starting)''' },
 ]
 exemples = [
   { titre = "The L.A. Times 2026 Gift Guide", lien = "https://x.com/a" },
   { titre = "Best Car Insurance Companies of 2026", lien = "https://www.wsj.com/buyside/personal-finance/best" },
   { titre = "Here are 15 travel deals you can’t miss this week", lien = "https://x.com/travel/a" },
+  { titre = "Travel Tuesday is almost here! Here are 15+ travel deals you can’t miss this week", lien = "https://x.com/travel/b" },
   { titre = "Kalshi code CLEVELAND55", lien = "https://www.cleveland.com/betting/2026/11/kalshi.html" },
 ]
 contre_exemples = [

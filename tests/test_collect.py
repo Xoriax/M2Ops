@@ -113,6 +113,30 @@ def test_local_network_outage_puts_nobody_to_sleep(conn, tmp_path):
     assert state(conn, "A")["echecs_consecutifs"] == 0
 
 
+def test_partial_network_outage_only_spares_unanswered_sources(conn, feed_server, tmp_path):
+    dead = [source("http://127.0.0.1:1/rss", n) for n in ("A", "B")]
+    result = collect.run(conn, FileStorage(tmp_path), [*dead, source(feed_server.url)], NOW)
+    assert result["local_outage"] and result["success"]
+    assert [state(conn, n)["echecs_consecutifs"] for n in ("A", "B")] == [0, 0]
+    assert state(conn)["derniere_reussite"] == NOW
+
+
+def test_half_of_sources_unanswered_still_counts(conn, feed_server, tmp_path):
+    dead = [source("http://127.0.0.1:1/rss", n) for n in ("A", "B")]
+    alive = [source(feed_server.url, n) for n in ("C", "D")]
+    result = collect.run(conn, FileStorage(tmp_path), [*dead, *alive], NOW)
+    assert not result["local_outage"]
+    assert [state(conn, n)["echecs_consecutifs"] for n in ("A", "B")] == [1, 1]
+
+
+def test_http_errors_count_even_when_most_sources_fail(conn, feed_server, tmp_path):
+    feed_server.status = 404
+    sources = [source(feed_server.url, n) for n in ("A", "B", "C")]
+    result = collect.run(conn, FileStorage(tmp_path), sources, NOW)
+    assert not result["local_outage"]
+    assert [state(conn, n)["echecs_consecutifs"] for n in ("A", "B", "C")] == [1, 1, 1]
+
+
 def test_manually_disabled_source_never_wakes_and_new_url_resets_state(conn, feed_server, tmp_path):
     store, demo = FileStorage(tmp_path), source(feed_server.url)
     collect.run(conn, store, [demo], NOW)
