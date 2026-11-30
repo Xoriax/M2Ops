@@ -1,4 +1,7 @@
-"""Cree (une seule fois) l'evenement Cronicle : collecte quotidienne a 7h Europe/Paris."""
+"""Cree ou synchronise l'evenement Cronicle : une collecte toutes les 30 minutes.
+
+Le depot fait foi : planning et script sont reecrits a chaque demarrage.
+"""
 import json
 import os
 import sys
@@ -7,20 +10,22 @@ import urllib.error
 import urllib.request
 
 BASE = "http://127.0.0.1:3012/api"
-EVENT_ID = "gazettecollect"
+LEGACY_IDS = [f"gazettecollect{n}" for n in range(1, 5)]  # ancien planning de 45 min
 # collecte, puis alerte webhook (si ALERT_WEBHOOK_URL) ; le code de sortie de la collecte est conserve
 SCRIPT = "#!/bin/sh\ncd /app\npython -m collector.collect\nrc=$?\npython -m collector.alert $rc\nexit $rc\n"
+
+
 EVENT = {
-    "id": EVENT_ID,
-    "title": "Gazette : collecte quotidienne",
+    "id": "gazettecollect",
+    "title": "Gazette : collecte toutes les 30 min",
     "enabled": 1,
     "category": "general",
     "plugin": "shellplug",
     "target": "maingrp",
     "timezone": "Europe/Paris",
-    "timing": {"hours": [7], "minutes": [0]},
-    "catch_up": 1,       # rattrapage : relance les runs rates si la machine etait eteinte
-    "max_children": 1,   # jamais deux collectes en parallele
+    "timing": {"minutes": [0, 30]},
+    "catch_up": 0,       # inutile : le run suivant arrive 30 min plus tard au maximum
+    "max_children": 1,   # le verrou Postgres evite aussi deux collectes simultanees
     "retries": 0,
     "timeout": 1800,
     "params": {"script": SCRIPT, "annotate": 1, "json": 0},
@@ -37,36 +42,47 @@ def call(path, payload=None, params=None):
         return json.load(r)
 
 
-def main():
-    password = os.environ["CRONICLE_ADMIN_PASSWORD"]
-    for _ in range(90):  # Cronicle met jusqu'a ~1 min a devenir primaire
+def login(password):
+    for _ in range(90):
         try:
             res = call("user/login", {"username": "admin", "password": password})
-            if res.get("code") == 0:
-                break
-            # identifiants refuses : on s'arrete (reessayer verrouillerait le compte)
-            print(f"[bootstrap] login refuse : {res.get('description')}", file=sys.stderr)
-            return 1
         except (urllib.error.URLError, ConnectionError, TimeoutError):
-            pass
-        time.sleep(2)
-    else:
-        print("[bootstrap] Cronicle injoignable", file=sys.stderr)
+            time.sleep(2)
+            continue
+        if res.get("code") == 0:
+            return res["session_id"]
+        # identifiants refuses : on s'arrete (reessayer verrouillerait le compte)
+        print(f"[bootstrap] login refuse : {res.get('description')}", file=sys.stderr)
+        return None
+    print("[bootstrap] Cronicle injoignable", file=sys.stderr)
+    return None
+
+
+def sync(sid):
+    """Retourne une erreur (texte), ou None si tout est a jour."""
+    existing = call("app/get_event/v1", params={"id": EVENT["id"], "session_id": sid})
+    action = "update_event" if existing.get("code") == 0 else "create_event"
+    res = call(f"app/{action}/v1", {**EVENT, "session_id": sid})
+    if res.get("code") != 0:
+        return res.get("description")
+    for legacy in LEGACY_IDS:
+        if call("app/get_event/v1", params={"id": legacy, "session_id": sid}).get("code") == 0:
+            res = call("app/delete_event/v1", {"id": legacy, "session_id": sid})
+            if res.get("code") != 0:
+                return res.get("description")
+    return None
+
+
+def main():
+    sid = login(os.environ["CRONICLE_ADMIN_PASSWORD"])
+    if not sid:
         return 1
-    sid = res["session_id"]
-    for _ in range(60):  # attend d'etre primaire (create_event refuse sinon)
-        existing = call("app/get_event/v1", params={"id": EVENT_ID, "session_id": sid})
-        if existing.get("code") == 0:
-            # le script suit le depot ; le planning, lui, reste celui de l'interface
-            upd = call("app/update_event/v1", {"id": EVENT_ID, "params": EVENT["params"], "session_id": sid})
-            print("[bootstrap] evenement deja present, script synchronise" if upd.get("code") == 0
-                  else f"[bootstrap] synchro du script impossible : {upd.get('description')}")
+    for _ in range(60):  # Cronicle met jusqu'a ~1 min a devenir primaire, et refuse les ecritures avant
+        error = sync(sid)
+        if error is None:
+            print("[bootstrap] evenement synchronise (collecte toutes les 30 min)")
             return 0
-        created = call("app/create_event/v1", {**EVENT, "session_id": sid})
-        if created.get("code") == 0:
-            print("[bootstrap] evenement cree (7h Europe/Paris, catch-up)")
-            return 0
-        print(f"[bootstrap] attente : {created.get('description')}")
+        print(f"[bootstrap] attente : {error}")
         time.sleep(3)
     return 1
 
