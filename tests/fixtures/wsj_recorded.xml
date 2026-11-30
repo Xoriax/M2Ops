@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:media="http://search.yahoo.com/mrss/" xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0"
+>
+<channel>
+<title>WSJ.com: World News</title>
+<description>World News</description>
+<link>https://www.wsj.com/world</link>
+<language>en-us</language>
+<copyright>Copyright &#169; Dow Jones &amp; Company, Inc. All rights reserved.</copyright>
+<lastBuildDate>Mon, 30 Nov 2026 10:50:50 GMT</lastBuildDate>
+<image>
+<title>WSJ.com: World News</title>
+<url>http://online.wsj.com/img/wsj_sm_logo.gif</url>
+<link>https://www.wsj.com/world</link>
+</image>
+<item>
+<guid isPermaLink="false">WP-WSJ-0004101121</guid>
+<title>Kim Jong Un&#x2019;s First State Visit to China Signals His Growing Clout</title>
+<description>Xi Jinping appears likely to host his North Korean counterpart in the coming days, at a time when the dictator is being courted by the U.S. and Russia.</description>
+<link>https://www.wsj.com/world/asia/kim-jong-uns-first-state-visit-to-china-signals-his-growing-clout-8bce96c8?mod=rss_worldnews</link>
+<pubDate>Mon, 30 Nov 2026 10:36:00 GMT</pubDate>
+<dc:creator>Auteur Fictif</dc:creator>
+<dc:creator>Auteur Fictif</dc:creator>
+<media:content url="https://images.wsj.net/im-39989339" medium="image" type="image/jpeg">
+<media:credit>Credit Fictif</media:credit>
+</media:content>
+</item>
+<item>
+<guid isPermaLink="false">WP-WSJ-0004101047</guid>
+<title>Interpol Meets in Hong Kong Despite Pushback Over City&#x2019;s Pursuit of Dissidents</title>
+<description>The Chinese territory&#x2019;s officials have taken hosting the crime-fighting event as a sign of international confidence in their work.</description>
+<link>https://www.wsj.com/world/china/interpol-meets-in-hong-kong-despite-pushback-over-citys-pursuit-of-dissidents-3535fe4c?mod=rss_worldnews</link>
+<pubDate>Mon, 30 Nov 2026 09:39:00 GMT</pubDate>
+<dc:creator>Auteur Fictif</dc:creator>
+<media:content url="https://images.wsj.net/im-55912918" medium="image" type="image/jpeg">
+<media:credit>Credit Fictif</media:credit>
+</media:content>
+</item>
+<item>
+<guid isPermaLink="false">WP-WSJ-0004080374</guid>
+<title>Xi Jinping Has Made His Government Afraid to Govern</title>
+<description>The leader&#x2019;s purges have struck so much fear into Chinese officials that they&#x2019;re reluctant to act, even on the most pressing issues.</description>
+<link>https://www.wsj.com/world/china/xi-jinping-purges-china-government-c6c7bd6d?mod=rss_worldnews</link>
+<pubDate>Mon, 30 Nov 2026 02:00:00 GMT</pubDate>
+<dc:creator>Auteur Fictif</dc:creator>
+<media:content url="https://images.wsj.net/im-74715193" medium="image" type="image/jpeg">
+<media:credit>Credit Fictif</media:credit>
+</media:content>
+</item>
+</channel></rss>
