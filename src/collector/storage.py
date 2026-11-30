@@ -1,10 +1,7 @@
-"""Stockage : items bruts et silver. Interface isolee, remplacable par MinIO/SQL sans toucher collect.py."""
-import csv
+"""Stockage fichier : bronze, rapports, metriques, etat. Interface isolee, remplacable par MinIO."""
 import json
 import os
 from pathlib import Path
-
-from collector.normalize import COLUMNS
 
 
 def _atomic_write(path, text):
@@ -21,41 +18,37 @@ def _slug(name):
 class FileStorage:
     def __init__(self, root="data"):
         self.root = Path(root)
+        self.raw = self.root / "bronze" / "articles_bruts"
+        self._move_legacy_raw()
+
+    def _move_legacy_raw(self):
+        """Avant le TD 4, les items etaient dans data/articles_bruts/ (hors bronze/)."""
+        legacy = self.root / "articles_bruts"
+        for old in legacy.glob("*/*.json"):
+            new = self.raw / old.parent.name / old.name
+            new.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                if not new.exists():
+                    os.replace(old, new)
+            except FileNotFoundError:
+                pass  # deja deplace par un autre processus
 
     def write_raw_item(self, item):
-        """Ecrit articles_bruts/<source>/<id>.json. Retourne False si l'item existe deja."""
-        path = self.root / "articles_bruts" / _slug(item["source"]) / f"{item['id']}.json"
+        """Ecrit bronze/articles_bruts/<source>/<id>.json. Retourne False si l'item existe deja."""
+        path = self.raw / _slug(item["source"]) / f"{item['id']}.json"
         if path.exists():
             return False
         _atomic_write(path, json.dumps(item, ensure_ascii=False, indent=2))
         return True
 
-    def known_hashes(self):
-        """Tous les url_hash deja presents dans silver (tous les jours)."""
-        seen = set()
-        for f in (self.root / "silver").glob("*.csv"):
-            with f.open(encoding="utf-8", newline="") as fh:
-                seen.update(r["url_hash"] for r in csv.DictReader(fh))
-        return seen
+    def raw_ids(self):
+        return {p.stem for p in self.raw.glob("*/*.json")}
 
-    def append_silver(self, day, rows):
-        """Ajoute les lignes dont url_hash est inconnu. Retourne le nombre ajoute."""
-        seen, new = self.known_hashes(), []
-        for r in rows:
-            if r["url_hash"] not in seen:
-                seen.add(r["url_hash"])
-                new.append(r)
-        if not new:
-            return 0
-        path = self.root / "silver" / f"{day}.csv"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        exists = path.exists()
-        with path.open("a", encoding="utf-8", newline="") as fh:
-            w = csv.DictWriter(fh, fieldnames=COLUMNS)
-            if not exists:
-                w.writeheader()
-            w.writerows(new)
-        return len(new)
+    def read_raw_items(self, ids):
+        return [json.loads(p.read_text(encoding="utf-8")) for p in self.raw.glob("*/*.json") if p.stem in ids]
+
+    def write_text(self, name, text):
+        _atomic_write(self.root / name, text)
 
     def read_state(self, name):
         p = self.root / "state" / name

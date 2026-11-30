@@ -26,7 +26,7 @@ def test_latest_news_through_pipeline(source, tmp_path):
     report = collect_source(source, store, now)
     assert report["status"] == "ok", report["error"]
 
-    items = [json.loads(p.read_text(encoding="utf-8")) for p in (tmp_path / "articles_bruts").rglob("*.json")]
+    items = [json.loads(p.read_text(encoding="utf-8")) for p in (tmp_path / "bronze").rglob("*.json")]
     dated = [i for i in items if i["publie_le"]]
     assert dated, "aucune entree datee"
     latest = max(dated, key=lambda i: i["publie_le"])
