@@ -43,7 +43,7 @@ def fetch_feed(url, etag=None, last_modified=None, session=None, sleep=time.slee
         code = r.status_code
         if code == 304:
             return FetchResult("not_modified", 304, attempts=attempt + 1, etag=etag, last_modified=last_modified)
-        if code >= 500:
+        if code >= 500 or code == 429:
             last_error = f"HTTP {code}"
             continue
         if code >= 400:

@@ -1,7 +1,10 @@
 #!/bin/sh
-# Demarre Cronicle (planificateur) et cree l'evenement quotidien de collecte au premier lancement.
+# Demarre Cronicle (planificateur) et synchronise l'evenement de collecte.
 set -e
+cd /app && python -m collector.db   # migrations Postgres
 cd /opt/cronicle
+# au demarrage du conteneur aucun Cronicle ne tourne : un PID restant (arret brutal) bloquerait storage-cli
+rm -f logs/cronicled.pid
 
 SECRET_FILE=data/.secret_key
 [ -f "$SECRET_FILE" ] || python -c "import secrets;print(secrets.token_hex(24))" > "$SECRET_FILE"
@@ -20,7 +23,7 @@ fi
 # a chaque demarrage : le mot de passe admin suit .env (remplace admin/admin, et leve un verrouillage)
 node bin/storage-cli.js admin admin "${CRONICLE_ADMIN_PASSWORD:?definir CRONICLE_ADMIN_PASSWORD dans .env}"
 
-# cree l'evenement de collecte une fois le serveur pret (en arriere-plan)
+# synchronise l'evenement une fois le serveur pret (en arriere-plan)
 python /app/infra/cronicle/bootstrap_event.py &
 
 exec node lib/main.js

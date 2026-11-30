@@ -6,17 +6,19 @@ services:
     hostname: cronicle
     env_file:
       - .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-gazette}:${POSTGRES_PASSWORD:-gazette}@postgres:5432/${POSTGRES_DB:-gazette}
     ports:
       - "127.0.0.1:3012:3012"   # interface web Cronicle, locale uniquement
     volumes:
-      - ./data:/app/data                    # bronze, silver, state
+      - ./data:/app/data                    # articles_bruts, silver, state
       - cronicle_data:/opt/cronicle/data    # planning et historique Cronicle
     depends_on:
       postgres:
         condition: service_healthy
     restart: unless-stopped
 
-  # Base SQL (couche gold, plus tard). Pas encore utilisee par le collecteur.
+  # Table sources (etat de la collecte), et couche gold plus tard.
   postgres:
     image: postgres:17-alpine
     environment:
