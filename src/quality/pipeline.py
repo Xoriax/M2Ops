@@ -87,9 +87,10 @@ def run(conn, store, rules, now, replay=False, send=alert.send):
     passage, bronze_ids = load_silver(conn, store, rules, now, replay)
     results = checks.run_checks(conn, bronze_ids, rules.checks, rules.thresholds, now)
     checks.store(conn, passage["id"], results)
-    day, text = report.build(conn, passage, results, now)
+    day, text = report.build(conn, passage, results, now, rules.ids)
     store.write_text(f"rapports/qualite-{day}.md", text)
-    store.write_text("metrics/qualite.prom", report.metrics(conn, passage, results, rules.checks["fenetre_h"], now))
+    store.write_text("metrics/qualite.prom",
+                     report.metrics(conn, passage, results, rules.checks["fenetre_h"], now, rules.ids))
     log("qualite", passage=passage["id"], rejoue=replay, entres=passage["entres"], gardes=passage["gardes"],
         rejetes=passage["rejetes"], controles_faux=[c.name for c in results if not c.ok])
     checks.notify(conn, results, now, send)

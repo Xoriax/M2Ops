@@ -22,6 +22,8 @@ class Rules:
         self.checks = self.config["controles"]
         self.patterns = [(r["id"], [{f: re.compile(p, re.I) for f, p in m.items()} for m in r["motifs"]])
                          for r in self.config["regles"]]
+        # toutes les regles, motifs et donnees : le rapport et les metriques les listent meme a zero
+        self.ids = tuple(sorted([rule for rule, _ in self.patterns] + list(DATA_RULES)))
 
     def match_pattern(self, title, link, rubrics=()):
         """Retourne (regle, champs qui correspondent), ou None."""
