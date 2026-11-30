@@ -52,7 +52,7 @@ def test_alert_posts_to_webhook(tmp_path, monkeypatch):
 
     monkeypatch.setattr(alert.requests, "post", lambda url, **kw: sent.update(url=url, **kw) or R())
     assert alert.main(["alert", "1"]) == 0
-    body = json.loads(sent["data"])
+    body = sent["json"]
     assert sent["url"] == "https://hooks.example/x" and "boom" in body["text"] and body["content"] == body["text"]
     # deja envoye : un run suivant sans nouveaute n'alerte pas
     sent.clear()
