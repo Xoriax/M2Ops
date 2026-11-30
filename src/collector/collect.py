@@ -14,7 +14,7 @@ from collector.fetch import fetch_feed
 from collector.normalize import raw_item
 from collector.registry import SourceRegistry
 from collector.sources import load_sources
-from collector.storage import FileStorage
+from collector.storage import FileStorage, StorageError
 
 DATA_DIR = os.environ.get("DATA_DIR", "data")
 PAUSE_BETWEEN_SOURCES = 1.0
@@ -43,6 +43,8 @@ def collect_source(source, store, now):
             items = [i for e in entries if (i := raw_item(e, source, now))]
             rep["written"] = sum(store.write_raw_item(i) for i in items)
             rep["ignored"] = rep["received"] - rep["written"]
+    except StorageError:  # panne de notre cote : le passage echoue, sans compter d'echec a la source
+        raise
     except Exception as exc:  # une source ne bloque jamais les autres
         rep.update(status="error", error=f"{type(exc).__name__}: {exc}")
     rep["duration_s"] = round(time.monotonic() - t0, 2)
@@ -120,9 +122,10 @@ def main():
     url = os.environ.get("HEALTHCHECK_URL")
     if result["success"] and url:
         try:
-            requests.get(url, timeout=10)
+            requests.get(url, timeout=10).raise_for_status()
         except requests.RequestException as exc:
-            log("healthcheck", erreur=str(exc))
+            # le message de l'exception contient l'URL de ping, qui est un secret
+            log("healthcheck", erreur=type(exc).__name__)
     return 0 if result["success"] else 1
 
 
