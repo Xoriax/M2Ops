@@ -11,7 +11,7 @@ import requests
 
 from collector import db
 from collector.fetch import fetch_feed
-from collector.normalize import normalize_entry, raw_item
+from collector.normalize import raw_item
 from collector.registry import SourceRegistry
 from collector.sources import load_sources
 from collector.storage import FileStorage
@@ -29,7 +29,7 @@ def log(event, **fields):
 def collect_source(source, store, now):
     """Telecharge une source et ecrit ses items. Ne touche pas a la table sources."""
     t0 = time.monotonic()
-    rep = {"status": "error", "http_code": None, "received": 0, "written": 0, "ignored": 0, "silver": 0,
+    rep = {"status": "error", "http_code": None, "received": 0, "written": 0, "ignored": 0,
            "error": None, "etag": None, "last_modified": None}
     try:
         res = fetch_feed(source["feed_url"], source.get("etag"), source.get("last_modified"))
@@ -43,8 +43,6 @@ def collect_source(source, store, now):
             items = [i for e in entries if (i := raw_item(e, source, now))]
             rep["written"] = sum(store.write_raw_item(i) for i in items)
             rep["ignored"] = rep["received"] - rep["written"]
-            rows = [r for e in entries if (r := normalize_entry(e, source, now))]
-            rep["silver"] = store.append_silver(now.strftime("%Y-%m-%d"), rows)
     except Exception as exc:  # une source ne bloque jamais les autres
         rep.update(status="error", error=f"{type(exc).__name__}: {exc}")
     rep["duration_s"] = round(time.monotonic() - t0, 2)
@@ -91,7 +89,7 @@ def run(conn, store, sources, now):
             reports[s["name"]] = {"status": "asleep"}
             log("source", source=s["name"], statut="asleep")
 
-    counters = {k: sum(r[k] for r in done) for k in ("received", "written", "ignored", "silver")}
+    counters = {k: sum(r[k] for r in done) for k in ("received", "written", "ignored")}
     for status in ("ok", "not_modified", "error", "asleep"):
         counters[status] = sum(r["status"] == status for r in reports.values())
     success = any(r["status"] != "error" for r in done)

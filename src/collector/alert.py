@@ -35,6 +35,25 @@ def mark_sent(last_run):
         FileStorage(DATA_DIR).write_state("last_run.json", {**last_run, "events": []})
 
 
+def send(message):
+    """Envoie le message sur le webhook. Retourne True si l'envoi a reussi."""
+    print(message)
+    url = os.environ.get("ALERT_WEBHOOK_URL")
+    if not url:
+        print("ALERT_WEBHOOK_URL non defini : alerte non envoyee")
+        return False
+    message = message[:1900]  # Discord refuse au-dela de 2000 caracteres
+    # allowed_mentions : un titre contenant @everyone ne doit notifier personne
+    body = {"text": message, "content": message, "allowed_mentions": {"parse": []}}
+    try:
+        requests.post(url, json=body, timeout=10).raise_for_status()
+    except requests.RequestException as exc:
+        # le message de l'exception contient l'URL du webhook, qui est un secret
+        print(f"envoi de l'alerte impossible : {type(exc).__name__}")
+        return False
+    return True
+
+
 def main(argv):
     exit_code = int(argv[1]) if len(argv) > 1 else 0
     try:
@@ -42,19 +61,8 @@ def main(argv):
     except (FileNotFoundError, json.JSONDecodeError):
         last_run = {}
     message = build_message(exit_code, last_run)
-    if message is None:
-        return 0
-    print(message)
-    url = os.environ.get("ALERT_WEBHOOK_URL")
-    if not url:
-        print("ALERT_WEBHOOK_URL non defini : alerte non envoyee")
-        return 0
-    try:
-        requests.post(url, data=json.dumps({"text": message, "content": message}),
-                      headers={"Content-Type": "application/json"}, timeout=10).raise_for_status()
+    if message and send(message):
         mark_sent(last_run)
-    except requests.RequestException as exc:
-        print(f"envoi de l'alerte impossible : {exc}")
     return 0
 
 

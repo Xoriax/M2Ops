@@ -9,6 +9,7 @@ from psycopg.rows import dict_row
 MIGRATIONS_DIR = Path(os.environ.get("MIGRATIONS_DIR", "infra/db/migrations"))
 MIGRATION_LOCK = 720301
 COLLECT_LOCK = 720302
+QUALITY_LOCK = 720303
 
 
 def connect(url=None):
@@ -35,9 +36,9 @@ def migrate(conn, directory=None):
     return applied
 
 
-def try_lock(conn):
-    """Verrou de session : une seule collecte a la fois, quel que soit le declencheur."""
-    return conn.execute("SELECT pg_try_advisory_lock(%s) AS ok", (COLLECT_LOCK,)).fetchone()["ok"]
+def try_lock(conn, key=COLLECT_LOCK):
+    """Verrou de session : une seule collecte (ou un seul passage qualite) a la fois."""
+    return conn.execute("SELECT pg_try_advisory_lock(%s) AS ok", (key,)).fetchone()["ok"]
 
 
 def main():

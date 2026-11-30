@@ -19,8 +19,8 @@ L'objectif métier est de produire une édition matinale synthétique permettant
 
 ### Ce qui est dans le périmètre (IN)
 * **Collecte automatisée et idempotente** via des canaux publics autorisés (flux RSS officiels configurés dans `config/sources.csv`) sur au moins 4 sources PQN et 4 sources PQR.
-* **Extraction stricte des métadonnées** : titre, extrait (chapô/description), lien URL canonique (haché via `url_hash` pour le dédoublonnage) et date de publication.
-* **Architecture de stockage en couches** (Bronze, Silver, Gold) et suivi d'état (`data/state/last_run.json`) garantissant la traçabilité et la qualité des données (dédoublonnage sur `url_hash`, repérage des articles de moins de 24 h, normalisation).
+* **Extraction stricte des métadonnées** : titre, extrait (chapô/description), lien URL canonique (clé de dédoublonnage avec la source) et date de publication.
+* **Architecture de stockage en couches** (Bronze, Silver, Gold) et suivi d'état (`data/state/last_run.json`) garantissant la traçabilité et la qualité des données (dédoublonnage, repérage des articles de moins de 24 h, normalisation).
 * **Regroupement thématique (Clustering NLP)** non supervisé pour identifier les sujets du jour.
 * **Orchestration régulière (toutes les 30 min)** : exécution conteneurisée embarquant le planificateur et le collecteur sans dépendance au socket Docker hôte.
 * **Observabilité complète** (logs d'exécution dans Cronicle, métriques, alertes) pour garantir la fiabilité de l'édition matinale.
@@ -41,7 +41,7 @@ L'objectif métier est de produire une édition matinale synthétique permettant
 
 Le pipeline s'articule autour d'une architecture conteneurisée modulaire, où la collecte et l'ordonnancement cohabitent au sein d'un conteneur unique (`cronicle`) pour éliminer toute contrainte de sécurité liée au socket Docker.
 
-**État actuel :** sont en place la collecte, les items bruts (`data/articles_bruts/`), le Silver (CSV), la table `sources` (PostgreSQL) avec mise en sommeil et réveil automatiques, l'ordonnancement Cronicle, les alertes par webhook et la CI. Restent **prévus** (le schéma décrit la cible) : MinIO, le chargement Gold, le regroupement thématique (TF-IDF, K-Means, MLflow), la génération de l'édition, Prometheus et Grafana.
+**État actuel :** sont en place la collecte, le Bronze (`data/bronze/articles_bruts/`), le Silver (tables PostgreSQL `articles_propres` et `rejets`), les règles et contrôles de qualité avec rapport, métriques et alerte, la table `sources` avec mise en sommeil et réveil automatiques, l'ordonnancement Cronicle, les alertes par webhook et la CI. Restent **prévus** (le schéma décrit la cible) : MinIO, le chargement Gold, le regroupement thématique (TF-IDF, K-Means, MLflow), la génération de l'édition, Prometheus et Grafana.
 
 ```mermaid
 flowchart LR
@@ -60,7 +60,7 @@ flowchart LR
     end
 
     subgraph Box3 ["3. Nettoyage & Qualité (Silver)"]
-        Silver[("CSV dédupliqué (url_hash)<br/>Prévu : MinIO (Parquet)")]
+        Silver[("PostgreSQL : articles_propres, rejets<br/>Règles, contrôles, rapport")]
     end
 
     subgraph BoxGold ["Stockage Structuré (Gold)"]
@@ -81,7 +81,7 @@ flowchart LR
 
     RSS -->|HTTP GET + User-Agent| Ingest
     Ingest -->|Écriture brute| Bronze
-    Ingest -->|Écriture dédupliquée| Silver
+    Bronze -->|Normalisation et règles| Silver
     Silver -->|Chargement structuré| Gold
     Gold -->|Lecture articles| NLP
     NLP -->|Clusters & Thèmes| Export
@@ -113,10 +113,10 @@ flowchart LR
   * *Crontab Linux standard* : Absence d'interface de suivi, de gestion native du rattrapage (*Catch-Up*) sur machine éteinte et de verrouillage d'exécution (`max_children: 1`).
 
 ### 5.3. Stockage (Architecture Médaillon)
-* **Stack retenue :** **JSON brut utile + `last_run.json` (Bronze)** $\rightarrow$ **CSV dédupliqué sur `url_hash` & MinIO (Silver)** $\rightarrow$ **Base SQL / PostgreSQL (Gold)**.
+* **Stack retenue :** **JSON brut utile + `last_run.json` (Bronze)** $\rightarrow$ **PostgreSQL, `articles_propres` et `rejets` (Silver)** $\rightarrow$ **Base SQL / PostgreSQL (Gold)**.
 * **Justification :**
-  * *Bronze (`data/articles_bruts/`)* : un fichier JSON par item, clé `(source, lien)` (voir `docs/donnees.md`), ainsi que l'état d'exécution dans `data/state/last_run.json`.
-  * *Silver (CSV dédupliqué sur `url_hash` + MinIO)* : Le calcul d'une empreinte `url_hash` garantit l'idempotence parfaite du pipeline. MinIO (prévu) assurera ensuite le stockage objet compatible S3 à coût zéro.
+  * *Bronze (`data/bronze/articles_bruts/`)* : un fichier JSON par item, clé `(source, lien)` (voir `docs/donnees.md`), ainsi que l'état d'exécution dans `data/state/last_run.json`.
+  * *Silver (PostgreSQL)* : chaque item bronze finit dans `articles_propres` ou dans `rejets` avec sa règle, ce qui rend le tri vérifiable et rejouable (voir `docs/qualite.md`). MinIO (prévu) assurera ensuite le stockage objet compatible S3 à coût zéro.
   * *Gold (SQL)* : Base relationnelle robuste pour structurer les clusters thématiques et servir l'édition finale.
 * **Alternatives écartées :**
   * *Data Warehouse Cloud (BigQuery/Snowflake)* : Coût potentiel et dépendance réseau externe.
@@ -170,7 +170,7 @@ Conformément aux exigences (minimum 4 PQN et 4 PQR), voici les 8 flux RSS ident
 | **Maintenance de Cronicle (Mainteneur unique)** | Moyenne | Moyen | Version épinglée via l'argument de build `CRONICLE_VERSION=0.9.145` pour garantir la stabilité des builds, associée à une veille sur les correctifs de sécurité. |
 | **Perte de l'historique Cronicle (`cronicle_data`)** | Moyenne | Faible | Le planning et les logs sont persistés dans le volume `cronicle_data`. En cas de suppression (`docker compose down -v`), `bootstrap_event.py` recrée automatiquement l'événement au redémarrage, bien que l'historique passé soit perdu. |
 | **Obsolescence des URLs RSS & Blocage éditeur** | Moyenne | Moyen | Utilisation de l'outil `check_feeds` pour détecter les flux périmés, gestion des retries dans `fetch.py`, usage strictement non commercial, `User-Agent` clair et **pause de 1 seconde** entre chaque source. |
-| **Doublons entre passages** | Élevée | Moyen | Clé `(source, lien)` pour les items bruts, `url_hash` pour le Silver, verrou Postgres contre deux collectes simultanées. |
+| **Doublons entre passages** | Élevée | Moyen | Clé `(source, lien)` pour les items bruts, règles `R13` et `R14` pour les titres proches, verrou Postgres contre deux collectes simultanées. |
 | **Source en panne** | Moyenne | Moyen | Backoff, puis mise en sommeil à 3 échecs avec alerte, et essai de réveil automatique toutes les 6 h. Une panne réseau locale n'endort aucune source. |
 
 ---
@@ -185,6 +185,6 @@ L'équipe est composée de deux membres qui se répartissent la conception, le d
   * **Sujet 6 : Infrastructure as Code :** Rédaction du `Dockerfile` unifié (Python + Cronicle), du `docker-compose.yml` global, gestion des secrets (`.env`) et persistance des volumes (`cronicle_data`).
 
 * **Vincent :**
-  * **Sujet 3 : Stockage & Qualité :** Implémentation du dédoublonnage sur `url_hash` (Silver CSV), déploiement de MinIO et de la base SQL (Gold), et filtrage temporel (`< 24h`) pour l'édition.
+  * **Sujet 3 : Stockage & Qualité :** Implémentation du dédoublonnage et des règles de qualité (Silver), déploiement de MinIO et de la base SQL (Gold), et filtrage temporel (`< 24h`) pour l'édition.
   * **Sujet 4 : Regroupement thématique (NLP) :** Conception du pipeline TF-IDF + K-Means et instrumentation des expériences via MLflow.
   * **Sujet 5 : Supervision :** Configuration de la stack Prometheus + Grafana, exposition des métriques applicatives et création des tableaux de bord d'alerte.
