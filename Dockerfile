@@ -44,6 +44,7 @@ USER root
 COPY requirements-dev.txt .
 RUN pip install --no-cache-dir -r requirements-dev.txt
 COPY --chown=app:app tests ./tests
+COPY --chown=app:app docs/qualite.md ./docs/qualite.md
 COPY --chown=app:app pytest.ini ruff.toml ./
 USER app
 
