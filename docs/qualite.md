@@ -29,20 +29,33 @@ Relevé fait le 30 novembre 2026 sur les 338 items des collectes de 12 h 30 et 1
 
 ## Reprise : la collecte a-t-elle tourné ?
 
-Oui, toutes les 30 min depuis 12 h le 30 novembre. Le premier passage qualité (15 h 53, heure de Paris) a trié 395 items :
+Oui, mais avec des interruptions le 30 novembre (heures de Paris, sur la machine qui fait tourner la collecte) :
+
+- Des items ont été écrits aux collectes de 12 h 30, 15 h, 15 h 30, 16 h et 16 h 30, ainsi qu'à deux collectes lancées à la main à 16 h 28 et 16 h 49.
+- La collecte de 13 h 30 a échoué sur les 8 sources (résolution DNS). Docker ne tournait pas lors d'une vérification à 14 h 46, après un redémarrage de la machine à 13 h 53.
+- À 16 h, 5 sources ont encore échoué. Depuis, la majorité des sources sans réponse HTTP n'est plus comptée en échec.
+- Au relevé de 16 h 50, les 8 sources sont actives, sans échec en cours ni sommeil.
+
+Relevé après le passage qualité de 16 h 50, sur 418 items :
 
 | Source | Entrés | Gardés | Rejetés | Taux de rejet |
 |---|---|---|---|---|
-| Houston Chronicle | 16 | 16 | 0 | 0 % |
-| Los Angeles Times | 79 | 60 | 19 | 24 % |
-| New York Post | 58 | 29 | 29 | 50 % |
-| New York Times | 32 | 30 | 2 | 6 % |
-| Plain Dealer | 88 | 75 | 13 | 15 % |
-| Seattle Times | 35 | 35 | 0 | 0 % |
-| Wall Street Journal | 72 | 51 | 21 | 29 % |
+| Houston Chronicle | 15 | 15 | 0 | 0 % |
+| Los Angeles Times | 80 | 60 | 20 | 25 % |
+| New York Post | 75 | 52 | 23 | 31 % |
+| New York Times | 21 | 21 | 0 | 0 % |
+| Plain Dealer | 98 | 86 | 12 | 12 % |
+| Seattle Times | 42 | 42 | 0 | 0 % |
+| Wall Street Journal | 72 | 50 | 22 | 31 % |
 | Washington Post | 15 | 15 | 0 | 0 % |
 
-Les rejets ont été relus un par un : aucun article d'information écarté à tort, hors `R12_perime` qui écarte sur l'âge seul. Les dix items du relevé ci-dessus sont tous rejetés.
+Sur les 77 rejets, 36 viennent de `R12_perime`, qui écarte sur l'âge seul. Les titres des 41 autres ont été relus : aucun article d'information écarté à tort n'a été repéré (les articles n'ont pas été ouverts). Les dix items du relevé ci-dessus sont tous rejetés.
+
+Une copie figée du rapport de ce relevé est dans [rapports/qualite-2026-11-30.md](../rapports/qualite-2026-11-30.md). Les rapports mis à jour à chaque passage restent dans `data/rapports/`.
+
+### Alerte déclenchée
+
+Exercice du 30 novembre à 16 h 29, avec une fausse ligne ajoutée puis supprimée : `C01_date_future` et `C05_tracabilite` signalés faux sur Discord, puis revenus à la normale.
 
 ## Règles d'exclusion
 
