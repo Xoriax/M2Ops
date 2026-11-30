@@ -1,4 +1,4 @@
-"""Stockage bronze/silver et items JSON. Interface isolee : remplacable par MinIO/SQL sans toucher collect.py."""
+"""Stockage : items bruts et silver. Interface isolee, remplacable par MinIO/SQL sans toucher collect.py."""
 import csv
 import json
 import os
@@ -22,9 +22,13 @@ class FileStorage:
     def __init__(self, root="data"):
         self.root = Path(root)
 
-    def write_bronze(self, day, source_name, payload):
-        _atomic_write(self.root / "bronze" / day / f"{_slug(source_name)}.json",
-                      json.dumps(payload, ensure_ascii=False, indent=2))
+    def write_raw_item(self, item):
+        """Ecrit articles_bruts/<source>/<id>.json. Retourne False si l'item existe deja."""
+        path = self.root / "articles_bruts" / _slug(item["source"]) / f"{item['id']}.json"
+        if path.exists():
+            return False
+        _atomic_write(path, json.dumps(item, ensure_ascii=False, indent=2))
+        return True
 
     def known_hashes(self):
         """Tous les url_hash deja presents dans silver (tous les jours)."""
@@ -52,15 +56,6 @@ class FileStorage:
                 w.writeheader()
             w.writerows(new)
         return len(new)
-
-    def write_items(self, day, rows):
-        """Ecrit en JSON les items parses du jour : fusion avec le fichier existant, un seul par url_hash."""
-        path = self.root / "items" / f"{day}.json"
-        previous = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
-        unique = {}
-        for r in [*previous, *rows]:
-            unique.setdefault(r["url_hash"], r)
-        _atomic_write(path, json.dumps(list(unique.values()), ensure_ascii=False, indent=2))
 
     def read_state(self, name):
         p = self.root / "state" / name

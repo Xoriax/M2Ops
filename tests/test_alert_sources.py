@@ -27,9 +27,10 @@ def test_no_alert_when_all_ok():
     assert alert.build_message(0, {"sources": {"A": {"status": "ok"}, "B": {"status": "not_modified"}}}) is None
 
 
-def test_partial_failure_lists_failed_sources():
-    msg = alert.build_message(0, {"sources": {"A": {"status": "ok"}, "B": {"status": "error", "error": "HTTP 503"}}})
-    assert "partielle" in msg and "B : HTTP 503" in msg
+def test_isolated_error_does_not_alert_but_state_change_does():
+    sources = {"A": {"status": "ok"}, "B": {"status": "error", "error": "HTTP 503"}}
+    assert alert.build_message(0, {"sources": sources}) is None
+    assert "B : mise en sommeil" in alert.build_message(0, {"sources": sources, "events": ["B : mise en sommeil"]})
 
 
 def test_crash_without_last_run_still_alerts():
@@ -39,7 +40,8 @@ def test_crash_without_last_run_still_alerts():
 def test_alert_posts_to_webhook(tmp_path, monkeypatch):
     (tmp_path / "state").mkdir()
     (tmp_path / "state" / "last_run.json").write_text(
-        json.dumps({"sources": {"B": {"status": "error", "error": "boom"}}}), encoding="utf-8")
+        json.dumps({"events": ["B : mise en sommeil"], "sources": {"B": {"status": "error", "error": "boom"}}}),
+        encoding="utf-8")
     sent = {}
     monkeypatch.setattr(alert, "DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ALERT_WEBHOOK_URL", "https://hooks.example/x")
@@ -52,3 +54,6 @@ def test_alert_posts_to_webhook(tmp_path, monkeypatch):
     assert alert.main(["alert", "1"]) == 0
     body = json.loads(sent["data"])
     assert sent["url"] == "https://hooks.example/x" and "boom" in body["text"] and body["content"] == body["text"]
+    # deja envoye : un run suivant sans nouveaute n'alerte pas
+    sent.clear()
+    assert alert.main(["alert", "0"]) == 0 and not sent

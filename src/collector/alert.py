@@ -1,6 +1,7 @@
 """Alerte par webhook (sans SMTP) : python -m collector.alert <code_de_sortie_de_collect>
 
-Poste un message JSON sur ALERT_WEBHOOK_URL si le run a echoue ou si au moins une source est en erreur.
+Poste un message JSON sur ALERT_WEBHOOK_URL si le run a echoue, ou si une source passe en sommeil
+ou se reveille. Une erreur isolee n'alerte pas : elle est comptee dans la table sources.
 Le corps contient "text" (Slack, Mattermost, Teams) et "content" (Discord).
 Sans ALERT_WEBHOOK_URL, ne fait rien.
 """
@@ -11,19 +12,27 @@ from pathlib import Path
 
 import requests
 
+from collector.storage import FileStorage
+
 DATA_DIR = os.environ.get("DATA_DIR", "data")
 
 
 def build_message(exit_code, last_run):
-    failed = {n: s.get("error") or f"HTTP {s.get('http_code')}"
-              for n, s in last_run.get("sources", {}).items() if s.get("status") == "error"}
-    if exit_code == 0 and not failed:
+    lines = [f"- {e}" for e in last_run.get("events", [])]
+    if exit_code:
+        lines += [f"- {n} : {r.get('error')}" for n, r in last_run.get("sources", {}).items()
+                  if r.get("status") == "error"]
+        lines.append(f"- le script s'est termine avec le code {exit_code} : {last_run.get('error') or 'voir les logs'}")
+    if not lines:
         return None
-    lines = ["Gazette : collecte en echec" if exit_code else "Gazette : collecte partielle"]
-    lines += [f"- {name} : {err}" for name, err in failed.items()]
-    if exit_code and not failed:
-        lines.append(f"- le script s'est termine avec le code {exit_code} (voir les logs Cronicle)")
-    return "\n".join(lines)
+    title = "Gazette : collecte en echec" if exit_code else "Gazette : changement d'etat des sources"
+    return "\n".join([title, *lines])
+
+
+def mark_sent(last_run):
+    """Vide les evenements envoyes : un run ignore (collecte deja en cours) ne doit pas les renvoyer."""
+    if last_run.get("events"):
+        FileStorage(DATA_DIR).write_state("last_run.json", {**last_run, "events": []})
 
 
 def main(argv):
@@ -43,6 +52,7 @@ def main(argv):
     try:
         requests.post(url, data=json.dumps({"text": message, "content": message}),
                       headers={"Content-Type": "application/json"}, timeout=10).raise_for_status()
+        mark_sent(last_run)
     except requests.RequestException as exc:
         print(f"envoi de l'alerte impossible : {exc}")
     return 0
