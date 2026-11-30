@@ -18,18 +18,22 @@ ENV TZ=Europe/Paris \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app/src \
     HOSTNAME=cronicle
+# procps fournit /bin/ps, que Cronicle utilise pour suivre les jobs
+RUN apt-get update && apt-get install -y --no-install-recommends procps \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 1000 app
 COPY --from=cronicle-build /usr/local/bin/node /usr/local/bin/node
-COPY --from=cronicle-build /opt/cronicle /opt/cronicle
+# proprietaire fixe des la copie : un "chown -R" ulterieur dupliquerait les fichiers dans une nouvelle couche
+COPY --from=cronicle-build --chown=app:app /opt/cronicle /opt/cronicle
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY config ./config
-COPY src ./src
-COPY infra ./infra
+COPY --chown=app:app config ./config
+COPY --chown=app:app src ./src
+COPY --chown=app:app infra ./infra
 RUN chmod +x infra/cronicle/entrypoint.sh \
-    && useradd --create-home --uid 1000 app \
     && mkdir -p /app/data /opt/cronicle/data /opt/cronicle/logs /opt/cronicle/queue \
-    && chown -R app:app /app /opt/cronicle
+    && chown app:app /app /app/data /opt/cronicle/data /opt/cronicle/logs /opt/cronicle/queue
 USER app
 EXPOSE 3012
 ENTRYPOINT ["./infra/cronicle/entrypoint.sh"]
@@ -39,9 +43,8 @@ FROM runtime AS dev
 USER root
 COPY requirements-dev.txt .
 RUN pip install --no-cache-dir -r requirements-dev.txt
-COPY tests ./tests
-COPY pytest.ini ruff.toml ./
-RUN chown -R app:app /app
+COPY --chown=app:app tests ./tests
+COPY --chown=app:app pytest.ini ruff.toml ./
 USER app
 
 # L'image publiee par la CI est "runtime" (--target runtime) ; "dev" sert a bin/dev et bin/test.

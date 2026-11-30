@@ -14,7 +14,7 @@ bin/dev
 `bin/dev` cree `.env` depuis `.env.example` au premier lancement, construit l'image et demarre Cronicle + Postgres. Prerequis : Docker (avec Compose).
 
 - Interface Cronicle : http://localhost:3012 (utilisateur `admin`, mot de passe `CRONICLE_ADMIN_PASSWORD` du `.env`). L'evenement "Gazette : collecte quotidienne" (7h, Europe/Paris) est cree automatiquement ; "Run Now" pour lancer une collecte tout de suite.
-- Resultats : `data/bronze/`, `data/silver/` (CSV deduplique), `data/state/last_run.json`.
+- Resultats : `data/items/<jour>.json` (items parses et nettoyes), `data/bronze/` (champs bruts), `data/silver/` (CSV deduplique sur tous les jours), `data/state/last_run.json`.
 
 ## Tester
 

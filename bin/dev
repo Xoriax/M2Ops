@@ -2,5 +2,7 @@
 # Lance tout l'environnement de dev (Cronicle + Postgres). Interface : http://localhost:3012
 set -e
 cd "$(dirname "$0")/.."
+# cree data/ avant Docker : sinon Docker Engine (Linux) le cree en root et l'utilisateur app ne peut pas y ecrire
+mkdir -p data
 [ -f .env ] || { cp .env.example .env; echo "[bin/dev] .env cree depuis .env.example (pensez a changer CRONICLE_ADMIN_PASSWORD)"; }
 exec docker compose up --build "$@"
