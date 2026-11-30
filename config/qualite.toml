@@ -1,0 +1,116 @@
+# Regles d'exclusion et seuils de controle. Documentation : docs/qualite.md
+# Une regle s'applique si UN de ses motifs correspond. Dans un motif, TOUS les champs doivent correspondre.
+# Les expressions regulieres ignorent la casse. Chaque exemple et contre-exemple est verifie par les tests.
+
+[seuils]
+tolerance_future_min = 15
+perime_jours = 7
+doublon_fenetre_h = 72
+doublon_jaccard = 0.6
+doublon_mots_min = 4
+
+[controles]
+rejet_source_max = 0.80
+rejet_regle_max = 0.50
+items_min = 10
+fenetre_h = 24
+fraicheur_max_h = 2
+
+[[regles]]
+id = "R01_publi"
+pourquoi = "Contenu paye par un annonceur"
+motifs = [
+  { lien = '''/(sponsored|partner-content|paid-content|brand-?post|brand-?studio|advertorial|branded)(/|-)''' },
+  { titre = '''\b(sponsored (content|post)|paid (post|content|program)|partner content|advertorial)\b''' },
+  { rubrique = '''^(sponsored|advertorial|partner content|branded content)''' },
+]
+exemples = [
+  { titre = "Paid post: How our bank helps you save", lien = "https://x.com/a" },
+  { titre = "The future of cars", lien = "https://x.com/sponsored/cars" },
+]
+contre_exemples = [
+  { titre = "State-sponsored hackers hit hospitals", lien = "https://x.com/news/hackers" },
+  { titre = "Bill sponsored by Senate Republicans stalls", lien = "https://x.com/politics/bill" },
+]
+
+[[regles]]
+id = "R02_horoscope"
+pourquoi = "Ce n'est pas une information"
+motifs = [{ titre = '''\b(horoscopes?|zodiac signs?)\b''' }, { lien = '''/(horoscopes?|astrology)(/|-)|-horoscope-''' }]
+exemples = [{ titre = "Today’s horoscope: Leo - Walk away from manipulators (Nov. 30, 2026)", lien = "https://x.com/a" }]
+contre_exemples = [{ titre = "Zodiac Killer case: police reopen the file", lien = "https://x.com/news/zodiac-killer" }]
+
+[[regles]]
+id = "R03_jeux"
+pourquoi = "Jeu, loterie ou concours"
+motifs = [
+  { titre = '''^news quiz\b|\b(crossword|sudoku|wordle (hints?|answers?)|connections (hints?|answers?)|spelling bee answers?)\b''' },
+  { titre = '''\b(winning numbers|lottery results|sweepstakes|giveaway|enter to win)\b''' },
+  { lien = '''/(puzzles|crosswords?|lottery)/''' },
+]
+exemples = [
+  { titre = "News Quiz for Nov. 28, 2026", lien = "https://x.com/a" },
+  { titre = "Powerball winning numbers for Saturday", lien = "https://x.com/a" },
+]
+contre_exemples = [
+  { titre = "Lottery winner sues her bank", lien = "https://x.com/news/winner" },
+  { titre = "Senators quiz the nominee for six hours", lien = "https://x.com/politics/nominee" },
+]
+
+[[regles]]
+id = "R04_programme_tv"
+pourquoi = "Grille de programmes ou mode d'emploi pour regarder"
+motifs = [
+  { titre = '''\b(how to watch|tv (schedule|listings|guide)|what channel|free live ?stream|what to watch)\b''' },
+  { lien = '''/(tv-schedule|tv-listings)/''' },
+]
+exemples = [{ titre = "How to watch Browns vs. Steelers: time, TV channel, free live stream", lien = "https://x.com/a" }]
+contre_exemples = [{ titre = "Streaming giants face new tax in California", lien = "https://x.com/business/tax" }]
+
+[[regles]]
+id = "R05_commercial"
+pourquoi = "Incite a acheter : bons plans, comparatifs, codes promo"
+motifs = [
+  { lien = '''/(shopping|buyside|betting)/''' },
+  { lien = '''pagesix\.com/style/.*(sale|deals?|cyber-monday|black-friday)''' },
+  { titre = '''\b(gift (guide|list)s?|(promo|referral|bonus|coupon) codes?)\b''' },
+  { titre = '''\b\d+ .{0,30}\bdeals you\b''' },
+  { titre = '''\b(best|top) .{0,40}\b(cyber monday|black friday|prime day)\b|\b(cyber monday|black friday|prime day)\b.{0,40}\bdeals? (under|to shop|up to|starting)''' },
+]
+exemples = [
+  { titre = "The L.A. Times 2026 Gift Guide", lien = "https://x.com/a" },
+  { titre = "Best Car Insurance Companies of 2026", lien = "https://www.wsj.com/buyside/personal-finance/best" },
+  { titre = "Here are 15 travel deals you can’t miss this week", lien = "https://x.com/travel/a" },
+  { titre = "Kalshi code CLEVELAND55", lien = "https://www.cleveland.com/betting/2026/11/kalshi.html" },
+]
+contre_exemples = [
+  { titre = "Galleria’s new parking fees isn't slowing down Black Friday masses", lien = "https://www.chron.com/news/article/galleria.php" },
+  { titre = "Netflix to buy Radford Studio Center in $380-million deal", lien = "https://www.latimes.com/entertainment-arts/business/story/netflix" },
+]
+
+[[regles]]
+id = "R06_ephemeride"
+pourquoi = "Anniversaires de celebrites, autopromotion du journal"
+motifs = [{ titre = '''\b(famous birthdays|this day in history|today in history|front page for)\b''' }]
+exemples = [
+  { titre = "Today’s famous birthdays list for November 30, 2026", lien = "https://x.com/a" },
+  { titre = "The Plain Dealer’s front page for November 30, 2026", lien = "https://x.com/a" },
+]
+contre_exemples = [{ titre = "A birthday party shooting leaves two dead", lien = "https://x.com/news/party" }]
+
+[[regles]]
+id = "R07_courrier"
+pourquoi = "Courrier du coeur : cas personnel d'un lecteur"
+motifs = [{ titre = '''^(dear (abby|annie|prudence)|asking eric|ask amy|miss manners|l\.a\. affairs)\b''' }]
+exemples = [{ titre = "Dear Abby: My late fiancé’s son isn’t my child", lien = "https://x.com/a" }]
+contre_exemples = [{ titre = "Dear Doctor: Why I'm worried about two very different heart tests", lien = "https://www.cleveland.com/advice/2026/11/dear-doctor.html" }]
+
+[[regles]]
+id = "R08_video_conseil"
+pourquoi = "Conseils pratiques au format video, sans actualite"
+motifs = [{ lien = '''/video/''', titre = '''\b(here['’]s how|how to|tips)\b''' }]
+exemples = [{ titre = "Want more happiness? Here’s how to give your brain a boost", lien = "https://nypost.com/video/want-more/" }]
+contre_exemples = [
+  { titre = "Video shows federal agent dragging man out of store", lien = "https://nypost.com/video/agent/" },
+  { titre = "Here's how the vote unfolded", lien = "https://x.com/politics/vote" },
+]
