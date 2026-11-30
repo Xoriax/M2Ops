@@ -22,14 +22,14 @@ L'objectif métier est de produire une édition matinale synthétique permettant
 * **Extraction stricte des métadonnées** : titre, extrait (chapô/description), lien URL canonique (haché via `url_hash` pour le dédoublonnage) et date de publication.
 * **Architecture de stockage en couches** (Bronze, Silver, Gold) et suivi d'état (`data/state/last_run.json`) garantissant la traçabilité et la qualité des données (dédoublonnage sur `url_hash`, repérage des articles de moins de 24 h, normalisation).
 * **Regroupement thématique (Clustering NLP)** non supervisé pour identifier les sujets du jour.
-* **Orchestration quotidienne avec rattrapage (Catch-Up)** : exécution conteneurisée embarquant le planificateur et le collecteur sans dépendance au socket Docker hôte.
+* **Orchestration régulière (toutes les 30 min)** : exécution conteneurisée embarquant le planificateur et le collecteur sans dépendance au socket Docker hôte.
 * **Observabilité complète** (logs d'exécution dans Cronicle, métriques, alertes) pour garantir la fiabilité de l'édition matinale.
 
 ---
 
 ## 3. Contraintes et Exigences Non-Fonctionnelles
 
-* **Temporelle (SLA) & Rattrapage :** La collecte, première étape de l'édition, est déclenchée chaque jour à **07h00 (Europe/Paris)**. Grâce à l'option **Run All (Catch-Up)** de Cronicle, si la machine hôte est éteinte à 07h00, les runs manqués sont automatiquement relancés au redémarrage. La collecte étant strictement idempotente (dédoublonnage sur `url_hash`), les rattrapages ne génèrent aucun doublon. Le collecteur conserve tous les nouveaux articles et marque d'un indicateur `is_recent` ceux publiés depuis moins de **24 heures** (un article sans date n'est pas considéré comme récent). L'édition (à développer) ne retiendra que ces articles récents.
+* **Temporelle (SLA) & Rattrapage :** La collecte tourne **toutes les 30 minutes** ; l'édition (à développer) sortira à **07h00 (Europe/Paris)**. Après un arrêt de la machine, le run suivant arrive au plus 30 min après le redémarrage et récupère ce que les flux publient encore. La collecte est idempotente sur `(source, lien)` : aucun doublon. Le collecteur conserve tous les nouveaux articles et marque d'un indicateur `is_recent` ceux publiés depuis moins de **24 heures** (un article sans date n'est pas considéré comme récent). L'édition (à développer) ne retiendra que ces articles récents.
 * **Légale et Éthique :** Respect strict des conditions générales d'utilisation (CGU) des éditeurs (usage non commercial), en-tête `User-Agent` clair et explicite, et temporisation obligatoire (**pause de 1 seconde** entre chaque source). Zéro donnée personnelle.
 * **Sécurité :** L'interface web de Cronicle (`http://localhost:3012`) est publiée uniquement sur l'interface locale (`127.0.0.1`), protégée par mot de passe (`CRONICLE_ADMIN_PASSWORD` injecté via `.env` non versionné, remplaçant le mot de passe par défaut `admin/admin` dès le premier démarrage). Aucun accès à `/var/run/docker.sock` n'est requis.
 * **Budgétaire (FinOps) :** Budget **0 €**. Développement et exécution initiale sur les machines locales de l'équipe (Docker), avant migration sur l'infrastructure fournie par l'école (TD 4/6).
@@ -41,7 +41,7 @@ L'objectif métier est de produire une édition matinale synthétique permettant
 
 Le pipeline s'articule autour d'une architecture conteneurisée modulaire, où la collecte et l'ordonnancement cohabitent au sein d'un conteneur unique (`cronicle`) pour éliminer toute contrainte de sécurité liée au socket Docker.
 
-**État actuel :** sont en place la collecte, les sorties Bronze, Silver (CSV) et items JSON, l'ordonnancement Cronicle, les alertes par webhook et la CI. Le conteneur PostgreSQL démarre mais n'est pas encore utilisé. Restent **prévus** (le schéma décrit la cible) : MinIO, le chargement Gold, le regroupement thématique (TF-IDF, K-Means, MLflow), la génération de l'édition, Prometheus et Grafana.
+**État actuel :** sont en place la collecte, les items bruts (`data/articles_bruts/`), le Silver (CSV), la table `sources` (PostgreSQL) avec mise en sommeil et réveil automatiques, l'ordonnancement Cronicle, les alertes par webhook et la CI. Restent **prévus** (le schéma décrit la cible) : MinIO, le chargement Gold, le regroupement thématique (TF-IDF, K-Means, MLflow), la génération de l'édition, Prometheus et Grafana.
 
 ```mermaid
 flowchart LR
@@ -50,17 +50,17 @@ flowchart LR
     end
 
     subgraph ContainerCronicle ["Conteneur Unique : cronicle (Boîtes 1 & 6a)"]
-        Orch["Ordonnanceur Cronicle 0.9.145<br/>(07h00 Europe/Paris | Catch-Up | max_children: 1)<br/>UI: 127.0.0.1:3012 | Vol: cronicle_data"]
+        Orch["Ordonnanceur Cronicle 0.9.145<br/>(toutes les 30 min | max_children: 1)<br/>UI: 127.0.0.1:3012 | Vol: cronicle_data"]
         Ingest["Collecteur Python<br/>(python -m collector.collect)<br/>Retries dans fetch.py + pause 1s"]
         Orch -->|Déclenche| Ingest
     end
 
     subgraph Box2 ["2. Stockage Brut (Bronze)"]
-        Bronze[("JSON brut utile<br/>+ data/state/last_run.json")]
+        Bronze[("articles_bruts/ (un JSON par item)<br/>+ data/state/last_run.json")]
     end
 
     subgraph Box3 ["3. Nettoyage & Qualité (Silver)"]
-        Silver[("CSV dédupliqué (url_hash)<br/>+ items JSON du jour<br/>Prévu : MinIO (Parquet)")]
+        Silver[("CSV dédupliqué (url_hash)<br/>Prévu : MinIO (Parquet)")]
     end
 
     subgraph BoxGold ["Stockage Structuré (Gold)"]
@@ -105,18 +105,18 @@ flowchart LR
 
 ### 5.2. Ordonnancement et Architecture de la Tâche 1
 * **Stack retenue :** **Conteneur unique `cronicle` (Cronicle `0.9.145` + Python)**.
-  * *Initialisation automatique :* Au premier démarrage, `entrypoint.sh` initialise Cronicle (remplacement du mot de passe par défaut via `CRONICLE_ADMIN_PASSWORD`) et `infra/cronicle/bootstrap_event.py` crée automatiquement l'événement **`Gazette : collecte quotidienne`** (tous les jours à `07h00 Europe/Paris`, commande `python -m collector.collect` suivie de `python -m collector.alert` pour l'alerte webhook, en conservant le code de sortie de la collecte, `max_children: 1` pour garantir un seul run simultané, `0` relance côté Cronicle car gérées dans `fetch.py`, et option **Run All / Catch-Up** activée).
+  * *Initialisation automatique :* Au premier démarrage, `entrypoint.sh` initialise Cronicle (remplacement du mot de passe par défaut via `CRONICLE_ADMIN_PASSWORD`) et `infra/cronicle/bootstrap_event.py` crée et synchronise l'événement **`Gazette : collecte toutes les 30 min`** (commande `python -m collector.collect` suivie de `python -m collector.alert` pour l'alerte webhook, en conservant le code de sortie de la collecte, `max_children: 1` pour garantir un seul run simultané, `0` relance côté Cronicle car gérées dans `fetch.py`).
 * **Justification :** Embarquer Python et Cronicle dans le même conteneur évite d'avoir à monter le socket Docker (`/var/run/docker.sock`), supprimant ainsi une faille de sécurité majeure. De plus, l'interface web (`http://localhost:3012`) fournit nativement l'historique et les logs de chaque run.
 * **Alternatives écartées :**
   * *Ofelia* : Nécessite un accès direct au socket Docker (`/var/run/docker.sock`) pour piloter des conteneurs frères, ce qui pose des problèmes de sécurité et de droits sur l'infrastructure cible.
-  * *Apache Airflow* : Trop gourmand en ressources (RAM/CPU) pour une exécution batch quotidienne légère.
+  * *Apache Airflow* : Trop gourmand en ressources (RAM/CPU) pour une exécution batch légère.
   * *Crontab Linux standard* : Absence d'interface de suivi, de gestion native du rattrapage (*Catch-Up*) sur machine éteinte et de verrouillage d'exécution (`max_children: 1`).
 
 ### 5.3. Stockage (Architecture Médaillon)
 * **Stack retenue :** **JSON brut utile + `last_run.json` (Bronze)** $\rightarrow$ **CSV dédupliqué sur `url_hash` & MinIO (Silver)** $\rightarrow$ **Base SQL / PostgreSQL (Gold)**.
 * **Justification :**
-  * *Bronze (JSON brut utile)* : Conservation des données brutes issues des flux RSS ainsi que l'état d'exécution dans `data/state/last_run.json`.
-  * *Silver (CSV dédupliqué sur `url_hash` + MinIO)* : Le calcul d'une empreinte `url_hash` garantit l'idempotence parfaite du pipeline (indispensable avec l'option *Catch-Up* de Cronicle). Les items parsés sont aussi écrits en JSON (`data/items/<jour>.json`). MinIO (prévu) assurera ensuite le stockage objet compatible S3 à coût zéro.
+  * *Bronze (`data/articles_bruts/`)* : un fichier JSON par item, clé `(source, lien)` (voir `docs/donnees.md`), ainsi que l'état d'exécution dans `data/state/last_run.json`.
+  * *Silver (CSV dédupliqué sur `url_hash` + MinIO)* : Le calcul d'une empreinte `url_hash` garantit l'idempotence parfaite du pipeline. MinIO (prévu) assurera ensuite le stockage objet compatible S3 à coût zéro.
   * *Gold (SQL)* : Base relationnelle robuste pour structurer les clusters thématiques et servir l'édition finale.
 * **Alternatives écartées :**
   * *Data Warehouse Cloud (BigQuery/Snowflake)* : Coût potentiel et dépendance réseau externe.
@@ -170,7 +170,8 @@ Conformément aux exigences (minimum 4 PQN et 4 PQR), voici les 8 flux RSS ident
 | **Maintenance de Cronicle (Mainteneur unique)** | Moyenne | Moyen | Version épinglée via l'argument de build `CRONICLE_VERSION=0.9.145` pour garantir la stabilité des builds, associée à une veille sur les correctifs de sécurité. |
 | **Perte de l'historique Cronicle (`cronicle_data`)** | Moyenne | Faible | Le planning et les logs sont persistés dans le volume `cronicle_data`. En cas de suppression (`docker compose down -v`), `bootstrap_event.py` recrée automatiquement l'événement au redémarrage, bien que l'historique passé soit perdu. |
 | **Obsolescence des URLs RSS & Blocage éditeur** | Moyenne | Moyen | Utilisation de l'outil `check_feeds` pour détecter les flux périmés, gestion des retries dans `fetch.py`, usage strictement non commercial, `User-Agent` clair et **pause de 1 seconde** entre chaque source. |
-| **Doublons lors des rattrapages (Catch-Up)** | Élevée | Moyen | En cas d'extinction de la machine à 07h00, Cronicle (*Run All*) relance les runs manqués au démarrage. L'idempotence est garantie par le dédoublonnage systématique sur `url_hash` dans la couche Silver. |
+| **Doublons entre passages** | Élevée | Moyen | Clé `(source, lien)` pour les items bruts, `url_hash` pour le Silver, verrou Postgres contre deux collectes simultanées. |
+| **Source en panne** | Moyenne | Moyen | Backoff, puis mise en sommeil à 3 échecs avec alerte, et essai de réveil automatique toutes les 6 h. Une panne réseau locale n'endort aucune source. |
 
 ---
 
@@ -180,7 +181,7 @@ L'équipe est composée de deux membres qui se répartissent la conception, le d
 
 * **Lucas :**
   * **Sujet 1 : Collecte :** Développement du module `collector.collect`, gestion des retries dans `fetch.py`, script `check_feeds`, respect des CGU (pause 1s, `User-Agent`) et alimentation de la couche Bronze (`JSON` + `last_run.json`).
-  * **Sujet 2 : Ordonnancement :** Configuration de Cronicle `0.9.145`, scripts d'initialisation (`infra/cronicle/entrypoint.sh`, `infra/cronicle/bootstrap_event.py`), paramétrage du planning quotidien (`07h00 Europe/Paris`) et de l'option *Catch-Up*.
+  * **Sujet 2 : Ordonnancement :** Configuration de Cronicle `0.9.145`, scripts d'initialisation (`infra/cronicle/entrypoint.sh`, `infra/cronicle/bootstrap_event.py`), paramétrage du planning (toutes les 30 min).
   * **Sujet 6 : Infrastructure as Code :** Rédaction du `Dockerfile` unifié (Python + Cronicle), du `docker-compose.yml` global, gestion des secrets (`.env`) et persistance des volumes (`cronicle_data`).
 
 * **Vincent :**
