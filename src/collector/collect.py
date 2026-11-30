@@ -72,12 +72,14 @@ def run(conn, store, sources, now):
             time.sleep(PAUSE_BETWEEN_SOURCES)
         reports[source["name"]] = collect_source(source, store, now)
 
-    # plusieurs sources essayees, aucune reponse HTTP : la panne est de notre cote, on n'endort personne
-    local_outage = len(due) > 1 and all(r["status"] == "error" and r["http_code"] is None for r in reports.values())
+    # au moins deux sources et plus de la moitie sans reponse HTTP : la panne est probablement de notre cote
+    unanswered = {n for n, r in reports.items() if r["status"] == "error" and r["http_code"] is None}
+    local_outage = len(unanswered) >= 2 and len(unanswered) > len(reports) / 2
 
     for source in due:
         rep = reports[source["name"]]
-        message = None if local_outage else record(registry, source, rep, now)
+        spared = local_outage and source["name"] in unanswered
+        message = None if spared else record(registry, source, rep, now)
         if message:
             events.append(message)
         del rep["etag"], rep["last_modified"]

@@ -49,7 +49,7 @@ Un fichier par item. Un item déjà écrit pour `(source, lien)` n'est jamais r�
 2. Échec final, 404 ou flux illisible : `echecs_consecutifs` augmente de 1.
 3. À 3 échecs (`MAX_FAILURES`) : `actif = false` et alerte webhook.
 4. Toutes les 6 h (`WAKE_AFTER_HOURS`) : un essai de réveil automatique, sans heure fixe. Réussi, la source redevient active et une alerte le signale. Raté, elle se rendort sans nouvelle alerte.
-5. Si aucune des sources ne répond (réseau coupé de notre côté), aucun échec n'est compté.
+5. Si au moins deux sources, et plus de la moitié de celles essayées, ne donnent aucune réponse HTTP (réseau ou DNS probablement en panne de notre côté), leurs échecs ne sont pas comptés. Les réponses des autres sources sont enregistrées normalement, et les erreurs HTTP comptent toujours. Limite : si plusieurs éditeurs sont réellement injoignables en même temps et forment cette majorité, ils ne sont pas mis en sommeil tant que cela dure.
 
 Désactiver une source à la main, sans réveil automatique :
 

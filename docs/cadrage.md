@@ -171,7 +171,7 @@ Conformément aux exigences (minimum 4 PQN et 4 PQR), voici les 8 flux RSS ident
 | **Perte de l'historique Cronicle (`cronicle_data`)** | Moyenne | Faible | Le planning et les logs sont persistés dans le volume `cronicle_data`. En cas de suppression (`docker compose down -v`), `bootstrap_event.py` recrée automatiquement l'événement au redémarrage, bien que l'historique passé soit perdu. |
 | **Obsolescence des URLs RSS & Blocage éditeur** | Moyenne | Moyen | Utilisation de l'outil `check_feeds` pour détecter les flux périmés, gestion des retries dans `fetch.py`, usage strictement non commercial, `User-Agent` clair et **pause de 1 seconde** entre chaque source. |
 | **Doublons entre passages** | Élevée | Moyen | Clé `(source, lien)` pour les items bruts, règles `R13` et `R14` pour les titres proches, verrou Postgres contre deux collectes simultanées. |
-| **Source en panne** | Moyenne | Moyen | Backoff, puis mise en sommeil à 3 échecs avec alerte, et essai de réveil automatique toutes les 6 h. Une panne réseau locale n'endort aucune source. |
+| **Source en panne** | Moyenne | Moyen | Backoff, puis mise en sommeil à 3 échecs avec alerte, et essai de réveil automatique toutes les 6 h. Si la majorité des sources (au moins deux) ne donnent aucune réponse HTTP, leurs échecs ne sont pas comptés. |
 
 ---
 
