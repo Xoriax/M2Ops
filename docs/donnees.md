@@ -1,6 +1,14 @@
-# Dictionnaire de données
+# Dictionnaire et contrat de données
 
-## Items bruts : `data/articles_bruts/<source>/<id>.json`
+## Architecture médaillon
+
+| Couche | Où | Contenu |
+|---|---|---|
+| Bronze | `data/bronze/articles_bruts/` | Items tels que reçus, jamais réécrits |
+| Silver | Postgres : `articles_propres`, `rejets` | Articles triés et normalisés, rejets avec leur règle |
+| Gold | à construire (TD 5 et suivants) | Thèmes et éditions |
+
+## Items bruts : `data/bronze/articles_bruts/<source>/<id>.json`
 
 Un fichier par item. Un item déjà écrit pour `(source, lien)` n'est jamais réécrit : la première version reçue fait foi.
 
@@ -49,10 +57,42 @@ Désactiver une source à la main, sans réveil automatique :
 UPDATE sources SET actif = FALSE, en_sommeil_depuis = NULL WHERE nom = 'Seattle Times';
 ```
 
-Si `data/articles_bruts/` est vidé mais pas la base, les 304 empêchent de retélécharger : `UPDATE sources SET etag = NULL, last_modified = NULL`.
+Si `data/bronze/articles_bruts/` est vidé mais pas la base, les 304 empêchent de retélécharger : `UPDATE sources SET etag = NULL, last_modified = NULL`.
+
+## Silver (migration `infra/db/migrations/002_qualite.sql`)
+
+### `articles_propres`
+
+| Colonne | Description |
+|---|---|
+| `id` | Celui de l'item bronze |
+| `source`, `lien` | Source (clé étrangère vers `sources`) et URL canonique, uniques ensemble |
+| `titre`, `resume` | Sans HTML, encodage réparé, `resume` de 500 caractères au maximum |
+| `publie_le` | UTC, `NULL` si le flux ne la donne pas |
+| `recupere_le` | UTC, début de la collecte |
+| `rubrique` | Liste de textes |
+| `passage_id`, `traite_le` | Passage qualité qui a gardé l'article, et sa date |
+
+### `rejets`
+
+Mêmes colonnes sans `resume` ni `rubrique`, plus `regle` (voir `docs/qualite.md`), `detail` (ce qui a correspondu) et `doublon_de` (article gardé à la place).
+
+### Suivi
+
+- `passages` : date, entrés, gardés, rejetés, empreinte du fichier de règles.
+- `controles` : résultat de chaque contrôle à chaque passage.
+- `alertes_etat` : dernier état annoncé à l'équipe.
+
+## Contrat
+
+- **Fraîcheur :** collecte toutes les 30 min, qualité juste après. Alerte si aucune collecte n'a réussi depuis 2 h.
+- **Traçabilité :** l'`id` d'un article propre ou rejeté est le nom de son fichier bronze, dont le `payload` garde le lien d'origine. `source` renvoie à `sources`. Le contrôle `C05` le vérifie à chaque passage.
+- **Ce qu'on ne stocke pas :** texte intégral, auteurs, crédits, images, commentaires, profils, catégories de personnes du NYT. Les titres et extraits peuvent citer des personnes publiques, tels que publiés.
+- **Rétention :** 90 jours pour le bronze et le silver. Les éditions de plus d'un mois iront vers un stockage froid (MinIO prévu). Cette durée est une règle écrite : **la purge automatique n'existe pas encore**.
 
 ## Autres sorties
 
-- `data/silver/<jour>.csv` : lignes normalisées, dédupliquées sur `url_hash` (tous jours confondus).
+- `data/rapports/qualite-<jour>.md` : rapport de qualité du jour.
+- `data/metrics/qualite.prom` : métriques, servies sur http://127.0.0.1:9108/metrics.
 - `data/state/last_run.json` : compteurs, changements d'état et détail par source du dernier run.
 - Journaux (sortie standard, visibles dans Cronicle) : une ligne JSON par source (`recus`, `ecrits`, `ignores`, `duree_s`, `statut`) puis une ligne `run` avec les totaux.
