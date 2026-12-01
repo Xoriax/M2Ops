@@ -1,3 +1,9 @@
+# torch en version CPU seule (sans CUDA) : image plus legere
+--extra-index-url https://download.pytorch.org/whl/cpu
 requests==2.34.2
 feedparser==6.0.14
 psycopg[binary]==3.3.9
+pyyaml==6.0.4
+scikit-learn==1.9.1
+torch==2.15.0+cpu
+sentence-transformers==6.3.0
