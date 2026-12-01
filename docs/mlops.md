@@ -16,6 +16,7 @@ collecte (toutes les 30 min) -> qualité (silver) -> themes.pipeline (gold)
 | Vecteurs | `themes/embed.py` | `titre. resume` vers un vecteur de 384 nombres, normalisé. Cache : table `embeddings` |
 | Regroupement | `themes/cluster.py` `cluster` | HDBSCAN. Label `-1` : bruit, l'article ne se rattache à aucun thème |
 | Nommage | `themes/cluster.py` `keywords` | c-TF-IDF : les 5 mots les plus discriminants du groupe, les 3 premiers forment le nom |
+| Rubriques | `themes/cluster.py` `sections` | Chaque article va à la rubrique fixe la plus proche (11 rubriques), chaque thème à la rubrique majoritaire de ses articles (depuis v2) |
 | Évaluation | `themes/evaluate.py` `judge` | Seuils et dérive de `config/evaluation.yaml` : verdict `accepte`, `recale` ou `revue` (TD 6) |
 | Stockage | `themes/pipeline.py` `run` | `themes`, `articles_themes` (sauf run recalé), artefacts dans `data/runs/<id>/`, puis le run passe à `ok` |
 
@@ -131,6 +132,20 @@ Ce qu'on voit déjà : la tempête et le séisme en Californie forment un seul t
 ## Pour le TD 6
 
 Qu'est-ce qu'un « bon » regroupement ? La silhouette préfère HDBSCAN, mais 60 % des articles n'ont pas de thème, et deux thèmes sur onze mélangent des sujets. Pistes à évaluer : jugement humain sur un échantillon, stabilité d'un run à l'autre (même entrée à 30 min d'écart), effet de `min_samples` sur le bruit.
+
+## Rubriques (v2)
+
+La relecture du run 16 (6 articles sur 10 bien placés) a montré que les « sujets du jour » seuls ne suffisent pas à une gazette : le lecteur attend des rubriques stables. Depuis v2, au-dessus du regroupement :
+
+- 11 rubriques fixes dans `config/clustering.yaml` (`rubriques.liste`) : entertainment, politics, business, tech, food, health, lifestyle, science, sports, world, crime. Sports, world et crime ont été ajoutées à la liste de départ : sans elles, au moins 31 articles de sport et 28 de faits divers ou de justice tombaient dans des rubriques fausses (sport rangé en « food »).
+- Chaque article (bruit compris) va à la rubrique dont la description est la plus proche (cosinus, même modèle que les articles, sans entraînement). Table `articles_rubriques` (run, article, rubrique, score).
+- Chaque thème prend la rubrique majoritaire de ses articles (`themes.rubrique`).
+- La répartition est dans les métriques du run (`metriques->'rubriques'`). Les descriptions font partie de la version : les changer passe par une PR.
+- Vue `articles_courants` : tous les articles du run en vigueur, avec rubrique et thème (vide si bruit). C'est la matière de la gazette (TD 7).
+
+Les versions sans rubriques (v1) tournent toujours : un retour arrière vers v1 laisse les rubriques vides.
+
+Sur les articles du 30 novembre : sports 51, crime 37, entertainment 35, politics 34, science 25, world 19, health 15, lifestyle 13, tech 9, food 9, business 6. Erreurs repérées : « christmas / melania » rangé en food, « travel / flights » en science (vols retardés par la tempête).
 
 ## Évaluation de chaque run (TD 6)
 
