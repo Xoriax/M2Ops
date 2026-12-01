@@ -31,14 +31,17 @@ Sans Docker : `pip install -r requirements-dev.txt && python -m pytest` (les tes
 config/sources.csv   catalogue des sources (name, type, region, feed_url)
 src/collector/       fetch, normalize, storage, registry (table sources), db, collect, check_feeds, alert
 src/quality/         text, rules, pipeline (bronze vers silver), checks, report, metrics_server
-src/themes/          embed (vecteurs + cache), cluster (HDBSCAN, mots-cles, metriques), pipeline (run trace), comparer
-config/clustering.yaml modele et parametres des themes
+src/themes/          embed (vecteurs + cache), cluster (HDBSCAN, mots-cles, metriques), pipeline (run trace),
+                     evaluate (seuils, derive, CI), registry (versions, retour arriere), relecture, comparer
+config/clustering.yaml modele et parametres proposes (en service : registre, voir docs/mlops.md)
+config/evaluation.yaml seuils et regles de derive des themes
+eval/                snapshot des articles d'hier pour l'evaluation en CI (bin/snapshot)
 config/qualite.toml  regles d'exclusion et seuils
 tests/               tests et fixtures (flux RSS/Atom d'exemple)
 infra/cronicle/      entrypoint et evenements (collecte, puis qualite, puis themes)
 infra/db/migrations/ migrations SQL versionnees
-docs/                cadrage, donnees, qualite, mlops, pieges des flux, CI/CD
-bin/                 dev, test
+docs/                cadrage, donnees, qualite, mlops, fiche modele, pieges des flux, CI/CD
+bin/                 dev, test, snapshot (avant une PR de modele), deploy (deploiement continu)
 ```
 
 Commandes utiles : `docker compose exec cronicle python -m collector.check_feeds` (verifie les 8 flux), `docker compose exec cronicle python -m collector.collect` (collecte manuelle), `docker compose exec cronicle python -m quality.pipeline` (passage qualite, `--rejouer` apres un changement de regle), `docker compose exec cronicle python -m themes.comparer` (KMeans, HDBSCAN, BERTopic sur les dernieres 24 h). Etat des sources : `docker compose exec postgres psql -U gazette -c "SELECT * FROM sources"`.

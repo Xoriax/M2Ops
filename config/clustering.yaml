@@ -13,10 +13,28 @@ modele:
 # sklearn.cluster.HDBSCAN. Vecteurs normalises : la distance euclidienne suit le cosinus.
 hdbscan:
   min_cluster_size: 5
-  min_samples: 3
+  min_samples: 2      # v2 (3 -> 2) : moins de bruit, reste sous la borne du plus gros theme les jours de match
   cluster_selection_method: eom
 
 nommage:
   n_mots: 5          # mots-cles gardes par theme (c-TF-IDF)
   n_mots_nom: 3      # mots repris dans le nom
   mots_vides: [said, says, new, year, years, just, like, people, time, day, week, news, live, video, update, updates]
+
+# Rubriques fixes de la gazette. Chaque article va a la rubrique dont la description est la plus proche
+# (meme modele, sans entrainement), chaque theme a la rubrique majoritaire de ses articles.
+# Les descriptions sont en anglais, comme les articles. Modifier une description change la version.
+rubriques:
+  prefixe: "News about "
+  liste:
+    entertainment: "entertainment, movies, music, celebrities, TV"
+    politics: "politics, government, elections, Congress"
+    business: "business, economy, companies, markets"
+    tech: "technology, AI, software, gadgets"
+    food: "food, restaurants, cooking, recipes"
+    health: "health, medicine, disease, hospitals"
+    lifestyle: "lifestyle, travel, fashion, home, holidays"
+    science: "science, research, space, climate, weather, storms, earthquakes, natural disasters"
+    sports: "sports, football, basketball, games, athletes"
+    world: "world news, international affairs, war, foreign countries"
+    crime: "crime, police, courts, accidents, local incidents"

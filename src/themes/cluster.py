@@ -34,8 +34,26 @@ def keywords(texts, labels, n_words, extra_stop_words=()):
             for label, row in zip(groups, scores, strict=True)}
 
 
+def sections(vectors, section_vectors, names):
+    """Rubrique de chaque article : la description la plus proche (cosinus, vecteurs normalises).
+
+    Retourne (rubriques, scores). Le score est la similarite avec la rubrique retenue.
+    """
+    sim = np.asarray(vectors) @ np.asarray(section_vectors).T
+    best = sim.argmax(axis=1)
+    return [names[i] for i in best], sim[np.arange(len(best)), best]
+
+
+def majority(values):
+    """Valeur la plus frequente ; a egalite, la premiere dans l'ordre alphabetique (resultat stable)."""
+    counts = {}
+    for v in values:
+        counts[v] = counts.get(v, 0) + 1
+    return min(counts, key=lambda v: (-counts[v], v))
+
+
 def metrics(vectors, labels):
-    """Nombre de themes, taille mediane, part de bruit, silhouette (cosinus, hors bruit)."""
+    """Nombre de themes, taille mediane, part du plus gros theme (parmi les classes), bruit, silhouette (cosinus)."""
     labels = np.asarray(labels)
     assigned = labels != NOISE
     sizes = np.bincount(labels[assigned]) if assigned.any() else np.array([], dtype=int)
@@ -48,6 +66,7 @@ def metrics(vectors, labels):
         "n_articles": int(len(labels)),
         "n_themes": n_themes,
         "taille_mediane": float(np.median(sizes)) if n_themes else 0.0,
+        "part_plus_gros": round(float(sizes.max() / sizes.sum()), 4) if n_themes else 0.0,
         "part_bruit": round(float((~assigned).mean()), 4) if len(labels) else 0.0,
         "silhouette": silhouette,
     }

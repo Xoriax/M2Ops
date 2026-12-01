@@ -1,6 +1,6 @@
-# Thèmes du jour : modèle, paramètres, runs (TD 5)
+# Thèmes du jour : modèle, runs, évaluation, versions (TD 5 et 6)
 
-À partir des articles propres des dernières 24 h, le pipeline vectorise, regroupe, nomme les groupes et stocke les thèmes avec leurs articles. Chaque exécution est un **run** tracé : données, paramètres, métriques, artefacts.
+À partir des articles propres des dernières 24 h, le pipeline vectorise, regroupe, nomme les groupes et stocke les thèmes avec leurs articles. Chaque exécution est un **run** tracé : données, paramètres, métriques, artefacts. Depuis le TD 6, chaque run est évalué (seuils et dérive), les paramètres viennent du registre des versions, et un changement de paramètres passe par une PR, la CI et une promotion tracée. Fiche modèle : [fiche-modele.md](fiche-modele.md).
 
 ## La chaîne
 
@@ -16,7 +16,9 @@ collecte (toutes les 30 min) -> qualité (silver) -> themes.pipeline (gold)
 | Vecteurs | `themes/embed.py` | `titre. resume` vers un vecteur de 384 nombres, normalisé. Cache : table `embeddings` |
 | Regroupement | `themes/cluster.py` `cluster` | HDBSCAN. Label `-1` : bruit, l'article ne se rattache à aucun thème |
 | Nommage | `themes/cluster.py` `keywords` | c-TF-IDF : les 5 mots les plus discriminants du groupe, les 3 premiers forment le nom |
-| Stockage | `themes/pipeline.py` `run` | `themes`, `articles_themes`, artefacts dans `data/runs/<id>/`, puis le run passe à `ok` |
+| Rubriques | `themes/cluster.py` `sections` | Chaque article va à la rubrique fixe la plus proche (11 rubriques), chaque thème à la rubrique majoritaire de ses articles (depuis v2) |
+| Évaluation | `themes/evaluate.py` `judge` | Seuils et dérive de `config/evaluation.yaml` : verdict `accepte`, `recale` ou `revue` (TD 6) |
+| Stockage | `themes/pipeline.py` `run` | `themes`, `articles_themes` (sauf run recalé), artefacts dans `data/runs/<id>/`, puis le run passe à `ok` |
 
 ## Modèle
 
@@ -48,6 +50,8 @@ Comparaison du 1er décembre 2026 (11 h 30, Paris) sur les 268 articles des dern
 Sur des vecteurs normalisés, la distance euclidienne de HDBSCAN suit le cosinus : pas besoin de changer de métrique.
 
 ## Paramètres : `config/clustering.yaml`
+
+Depuis le TD 6, ce fichier est la **configuration proposée** : le pipeline tourne avec la version en production dans le registre. Le fichier ne prend effet qu'après évaluation et promotion (voir « Circuit de promotion »).
 
 | Paramètre | Valeur | Effet |
 |---|---|---|
@@ -136,3 +140,111 @@ Ce qu'on voit déjà : la tempête et le séisme en Californie forment un seul t
 ## Pour le TD 6
 
 Qu'est-ce qu'un « bon » regroupement ? La silhouette préfère HDBSCAN, mais 60 % des articles n'ont pas de thème, et deux thèmes sur onze mélangent des sujets. Pistes à évaluer : jugement humain sur un échantillon, stabilité d'un run à l'autre (même entrée à 30 min d'écart), effet de `min_samples` sur le bruit.
+
+## Rubriques (v2)
+
+La relecture du run 16 (6 articles sur 10 bien placés) a montré que les « sujets du jour » seuls ne suffisent pas à une gazette : le lecteur attend des rubriques stables. Depuis v2, au-dessus du regroupement :
+
+- 11 rubriques fixes dans `config/clustering.yaml` (`rubriques.liste`) : entertainment, politics, business, tech, food, health, lifestyle, science, sports, world, crime. Sports, world et crime ont été ajoutées à la liste de départ : sans elles, au moins 31 articles de sport et 28 de faits divers ou de justice tombaient dans des rubriques fausses (sport rangé en « food »).
+- Chaque article (bruit compris) va à la rubrique dont la description est la plus proche (cosinus, même modèle que les articles, sans entraînement). Table `articles_rubriques` (run, article, rubrique, score).
+- Chaque thème prend la rubrique majoritaire de ses articles (`themes.rubrique`).
+- La répartition est dans les métriques du run (`metriques->'rubriques'`). Les descriptions font partie de la version : les changer passe par une PR.
+- Vue `articles_courants` : tous les articles du run en vigueur, avec rubrique et thème (vide si bruit). C'est la matière de la gazette (TD 7).
+
+Les versions sans rubriques (v1) tournent toujours : un retour arrière vers v1 laisse les rubriques vides.
+
+Sur les articles du 30 novembre : sports 51, crime 37, entertainment 35, politics 34, science 25, world 19, health 15, lifestyle 13, tech 9, food 9, business 6. Erreurs repérées : « christmas / melania » rangé en food, « travel / flights » en science (vols retardés par la tempête).
+
+## Évaluation de chaque run (TD 6)
+
+Pas de vérité terrain : on juge un regroupement sur des métriques internes, des garde-fous et une relecture humaine.
+
+**Ce qu'on peut mesurer** : la cohésion des groupes (silhouette), la part d'articles sans thème (bruit), le nombre et la taille des thèmes, la part du plus gros thème. **Ce qu'on ne peut pas mesurer automatiquement** : qu'un thème corresponde à un vrai sujet pour un lecteur, qu'un nom soit compréhensible, qu'un article isolé méritait un thème. D'où la relecture.
+
+Après le regroupement, `themes/evaluate.py` compare les métriques à `config/evaluation.yaml` :
+
+| Verdict | Quand | Thèmes en base | Alerte |
+|---|---|---|---|
+| `accepte` | aucune borne franchie | écrits, deviennent les thèmes en vigueur | non |
+| `recale` | une borne de `seuils` franchie | **non écrits** : les thèmes en vigueur restent ceux du run précédent | oui |
+| `revue` | seuils tenus, mais une borne de `derive` franchie `jours` jours de suite | écrits | oui, demande une relecture ou un ajustement |
+
+Garde-fous retenus (relevés sur les runs du 1er décembre : silhouette 0,18 à 0,22, bruit 55 à 60 %, plus gros thème 14 à 32 % des articles classés) :
+
+| Métrique | Borne | Pourquoi |
+|---|---|---|
+| `silhouette` | min 0,10 | En dessous, les groupes se distinguent à peine |
+| `part_bruit` | max 0,80 | 8 articles sur 10 sans thème : le regroupement n'a rien trouvé |
+| `part_plus_gros` | max 0,25 | Pas un thème géant qui avale le quart des articles classés |
+| `n_themes` | 5 à 40 | Une gazette de 2 thèmes, ou de 60, n'est pas lisible |
+
+Dérive (`derive`, 2 jours de suite, jours de Paris) : bruit au-dessus de 0,65 ou silhouette sous 0,15. La presse change de sujets tous les jours : un seul jour hors bornes vient de l'actualité, deux jours de suite demandent un regard humain. Le pipeline compare au dernier run évalué de chaque jour précédent (`daily_history`). Le détail (bornes franchies, valeurs) est dans `runs.evaluation`.
+
+Constat du premier jour : la configuration v1 franchit la borne du plus gros thème les jours de match (Browns : 28 % le 30 novembre, 32 % au run 2). La version `min_samples: 2` reste sous la borne sur les mêmes données (22 %), voir « Circuit de promotion ».
+
+### Relecture humaine
+
+```sh
+docker compose exec -it cronicle python -m themes.relecture --par <prenom>          # 10 articles du run en vigueur
+docker compose exec cronicle python -m themes.relecture --par <prenom> --bilan      # résultat
+```
+
+Tire 10 articles classés (tirage fixé par le numéro de run : le relancer montre le même échantillon), les montre avec leur thème, et enregistre « bien placé : oui/non » dans la table `relectures` (run, article, thème, réponse, qui, quand).
+
+## Registre des versions
+
+Une **version** = un modèle (nom et révision) et ses paramètres. Tables :
+
+- `versions_modele` : `version` (v1, v2...), `config_hash`, `modele`, `modele_revision`, `params`, `code_version` (commit qui l'a livrée), `statut` (`candidat`, `production`, `archivee`, `recalee`), `run_id` (run d'évaluation), `promue_le`, `par_qui`. Un index unique garantit **une seule version en production**.
+- `promotions` : le journal. Chaque changement de version en service (`init`, `promotion`, `retour_arriere`), de quelle version vers laquelle, par qui, pourquoi.
+- `runs.version` : la version qui a produit chaque run.
+
+Le pipeline lit la version en production au démarrage (`registry.production_config`) : les paramètres ne sont plus lus directement dans le fichier.
+
+« Quelle version tourne ce matin, avec quels paramètres ? »
+
+```sql
+SELECT version, params, promue_le, par_qui FROM version_en_service;
+```
+
+Ou : `docker compose exec cronicle python -m themes.registry etat` (versions et journal).
+
+## Circuit de promotion
+
+Changer un paramètre ou le modèle, c'est une PR. Personne ne modifie la production à la main.
+
+```
+1. branche + PR     config/clustering.yaml modifié, bin/snapshot (articles d'hier -> eval/snapshot.jsonl.gz)
+2. CI (PR)          lint, tests, puis python -m themes.evaluate verifier : la configuration candidate est
+                    évaluée sur les articles d'hier avec les seuils ; recalée, la PR est rouge
+3. revue + merge    la PR verte est relue et fusionnée dans main
+4. CI (main)        image construite et publiée (tag horodaté + sha)
+5. déploiement      bin/deploy (à la main pour l'instant, Azure prévu) : git pull, docker compose up --build
+6. promotion        au run de thèmes suivant, themes.pipeline voit une configuration inconnue du registre :
+                    elle est enregistrée (candidat) puis évaluée sur les dernières 24 h ;
+                    acceptée -> promue (par_qui = deploiement:<sha>), l'ancienne est archivée ;
+                    recalée -> statut recalee, alerte, la production ne change pas
+```
+
+Pourquoi un snapshot : GitHub ne voit pas la base Postgres locale. `bin/snapshot` exporte les articles d'hier **avec leurs vecteurs** (moins de 400 Ko compressés) : la CI évalue en quelques secondes sans télécharger le modèle. Si la PR change de modèle, la CI recalcule les vecteurs avec le nouveau.
+
+Une configuration déjà connue du registre n'est jamais re-promue automatiquement : après un retour arrière, le fichier livré désigne toujours la version écartée, mais elle reste écartée.
+
+### Déploiement automatique (`bin/deploy`)
+
+La pile tourne pour l'instant sur un poste Windows : GitHub ne peut pas la redémarrer. `bin/deploy` tourne sur la machine, ne fait rien hors de `main` ou avec des modifications locales, et redéploie si `origin/main` a avancé. **Pour l'instant il est lancé à la main après un merge** : c'est le seul geste manuel du circuit. Le déploiement sur Azure est prévu, il remplacera cette étape (la CI publiera l'image et la plateforme la déploiera).
+
+Pas de tâche Cronicle pour ça : il faudrait donner au conteneur l'accès au démon Docker, c'est-à-dire le contrôle de la machine depuis une interface web.
+
+## Retour arrière
+
+```sh
+docker compose exec cronicle python -m themes.registry retour-arriere --par <prenom> --raison "<pourquoi>" --relancer
+docker compose exec cronicle python -m themes.registry promouvoir v2 --par <prenom> --raison "<pourquoi>" --relancer
+```
+
+`retour-arriere` remet en service la version qui tournait avant l'actuelle (lue dans le journal `promotions`), archive l'actuelle et trace le changement. `promouvoir` remet une version précise. `--relancer` lance un run tout de suite avec la version remise en service (sinon : au prochain passage, dans 30 min au plus). Le test automatique (`tests/test_evaluation.py`) fait l'aller-retour v1, v2, v1, v2 et vérifie le journal et les paramètres lus par le pipeline.
+
+## Horloge de la VM Docker
+
+Le 1er décembre, chaque créneau de collecte a tourné 2 à 4 fois : l'horloge de la VM Docker (WSL2) avait 76 s d'avance sur Windows et reculait par à-coups, et Cronicle relançait la même minute. Correctif : `wsl --shutdown` puis relancer Docker Desktop. Garde-fou dans le code : un run de thèmes dont l'entrée et la version sont identiques au run précédent est ignoré (journal : `"statut": "ignore"`).

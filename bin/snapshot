@@ -1,0 +1,13 @@
+#!/bin/sh
+# Exporte les articles d'hier et leurs vecteurs dans eval/snapshot.jsonl.gz, puis evalue config/clustering.yaml dessus.
+# A lancer avant une PR qui change le modele ou ses parametres : la CI refait la meme evaluation. Jour : bin/snapshot 2026-11-30
+set -e
+cd "$(dirname "$0")/.."
+docker compose exec -T cronicle python -m themes.evaluate exporter --sortie data/snapshot.jsonl.gz ${1:+--jour "$1"}
+mkdir -p eval
+cp data/snapshot.jsonl.gz eval/snapshot.jsonl.gz
+# la configuration et les seuils du depot (pas ceux de l'image) : on evalue ce qui est en cours de modification
+cp config/clustering.yaml data/candidat-clustering.yaml
+cp config/evaluation.yaml data/candidat-evaluation.yaml
+docker compose exec -T cronicle python -m themes.evaluate verifier --config data/candidat-clustering.yaml \
+  --regles data/candidat-evaluation.yaml --snapshot data/snapshot.jsonl.gz
