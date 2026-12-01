@@ -14,7 +14,7 @@ bin/dev
 `bin/dev` cree `.env` depuis `.env.example` au premier lancement, construit l'image et demarre Cronicle + Postgres. Prerequis : Docker (avec Compose).
 
 - Interface Cronicle : http://localhost:3012 (utilisateur `admin`, mot de passe `CRONICLE_ADMIN_PASSWORD` du `.env`). L'evenement "Gazette : collecte toutes les 30 min" est cree automatiquement ; "Run Now" pour lancer une collecte tout de suite.
-- Resultats : bronze `data/bronze/articles_bruts/` (un JSON par item), silver dans Postgres (`articles_propres`, `rejets`), rapport `data/rapports/qualite-<jour>.md`, metriques http://127.0.0.1:9108/metrics, table `sources`, `data/state/last_run.json`. Champs decrits dans [docs/donnees.md](docs/donnees.md).
+- Resultats : bronze `data/bronze/articles_bruts/` (un JSON par item), silver dans Postgres (`articles_propres`, `rejets`), rapport `data/rapports/qualite-<jour>.md`, themes du jour dans la vue `themes_courants` (runs traces dans `runs`, voir [docs/mlops.md](docs/mlops.md)), metriques http://127.0.0.1:9108/metrics, table `sources`, `data/state/last_run.json`. Champs decrits dans [docs/donnees.md](docs/donnees.md).
 
 ## Tester
 
@@ -31,15 +31,17 @@ Sans Docker : `pip install -r requirements-dev.txt && python -m pytest` (les tes
 config/sources.csv   catalogue des sources (name, type, region, feed_url)
 src/collector/       fetch, normalize, storage, registry (table sources), db, collect, check_feeds, alert
 src/quality/         text, rules, pipeline (bronze vers silver), checks, report, metrics_server
+src/themes/          embed (vecteurs + cache), cluster (HDBSCAN, mots-cles, metriques), pipeline (run trace), comparer
+config/clustering.yaml modele et parametres des themes
 config/qualite.toml  regles d'exclusion et seuils
 tests/               tests et fixtures (flux RSS/Atom d'exemple)
-infra/cronicle/      entrypoint et evenements (collecte, puis qualite)
+infra/cronicle/      entrypoint et evenements (collecte, puis qualite, puis themes)
 infra/db/migrations/ migrations SQL versionnees
-docs/                cadrage, donnees, qualite, pieges des flux, CI/CD
+docs/                cadrage, donnees, qualite, mlops, pieges des flux, CI/CD
 bin/                 dev, test
 ```
 
-Commandes utiles : `docker compose exec cronicle python -m collector.check_feeds` (verifie les 8 flux), `docker compose exec cronicle python -m collector.collect` (collecte manuelle), `docker compose exec cronicle python -m quality.pipeline` (passage qualite, `--rejouer` apres un changement de regle). Etat des sources : `docker compose exec postgres psql -U gazette -c "SELECT * FROM sources"`.
+Commandes utiles : `docker compose exec cronicle python -m collector.check_feeds` (verifie les 8 flux), `docker compose exec cronicle python -m collector.collect` (collecte manuelle), `docker compose exec cronicle python -m quality.pipeline` (passage qualite, `--rejouer` apres un changement de regle), `docker compose exec cronicle python -m themes.comparer` (KMeans, HDBSCAN, BERTopic sur les dernieres 24 h). Etat des sources : `docker compose exec postgres psql -U gazette -c "SELECT * FROM sources"`.
 
 ## Alertes
 
