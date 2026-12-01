@@ -269,6 +269,48 @@ Journal `promotions` (heures UTC) :
 
 Pendant le retour arrière, l'image livrée contenait toujours la configuration v2 : elle n'a pas été re-promue, le registre l'avait déjà vue.
 
+### Rejoué le 1er décembre 2026 sur un second poste (Linux)
+
+Chaque poste a sa propre base : les numéros de runs, les chiffres et le journal ci-dessous sont indépendants de ceux de la section précédente.
+
+**Créer la version précédente sur un registre vide.** La première configuration vue devient la référence (`init`). Un déploiement direct de la configuration v2 l'aurait enregistrée comme seule version, sans retour arrière possible. Sur ce poste, la configuration du TD 5 a donc été enregistrée en premier, entre le déploiement et le passage Cronicle suivant :
+
+```sh
+git show 97542a2:config/clustering.yaml > data/v1-clustering.yaml
+bin/deploy --force
+docker compose exec -e CLUSTERING_CONFIG=data/v1-clustering.yaml cronicle python -m themes.pipeline
+```
+
+La configuration livrée a ensuite été évaluée au run 7 (`accepte`) et promue en v2.
+
+**Aller-retour**, avec `--relancer` :
+
+```sh
+docker compose exec cronicle python -m themes.registry retour-arriere --par Xoriax --raison "test du retour arriere (TD 6)" --relancer
+docker compose exec cronicle python -m themes.registry promouvoir v2 --par Xoriax --raison "fin du test : retour a la version actuelle (TD 6)" --relancer
+```
+
+| Run | Heure (Paris) | Version | Verdict | Articles | Thèmes | Bruit | Plus gros thème | Silhouette |
+|---|---|---|---|---|---|---|---|---|
+| 6 | 16:22 | v1 (création) | `accepte` | 283 | 11 | 57,2 % | 19,0 % | 0,187 |
+| 7 | 16:28 | v2 (évaluation avant promotion) | `accepte` | 282 | 14 | 46,8 % | 16,0 % | 0,161 |
+| 8 | 16:30 | v2 (passage Cronicle) | `accepte` | 317 | 15 | 48,9 % | 11,7 % | 0,169 |
+| 9 | 16:43 | v1 (retour arrière) | `accepte` | 311 | 13 | 60,5 % | 16,3 % | 0,212 |
+| 10 | 16:43 | v2 (remise en service) | `accepte` | 311 | 15 | 49,5 % | 12,1 % | 0,174 |
+
+Journal `promotions` (heures UTC) :
+
+```
+2026-12-01 15:22  init           - -> v1  par init : premiere version du registre
+2026-12-01 15:28  promotion      v1 -> v2  par deploiement:0dac3bc : run 7 accepte apres deploiement
+2026-12-01 15:43  retour_arriere v2 -> v1  par Xoriax : test du retour arriere (TD 6)
+2026-12-01 15:43  promotion      v1 -> v2  par Xoriax : fin du test : retour a la version actuelle (TD 6)
+```
+
+Vérifié après chaque étape : la version en service et ses paramètres, puis les thèmes en vigueur (run 9 : 13 thèmes sans rubrique ; run 10 : 15 thèmes avec rubrique). À la fin, v2 est la seule version en production ; la vue `articles_courants` contient les 311 articles du run 10, répartis dans 11 rubriques, dont 157 dans un thème.
+
+Les runs 9 et 10 ont la même empreinte d'entrée (`6f4c9b37b668e2c8`) : sur les mêmes textes, v2 laisse moins de bruit (49,5 % contre 60,5 %) et son plus gros thème est plus petit, mais sa silhouette est plus basse (0,174 contre 0,212, plus près du seuil de dérive de 0,15). Les métriques ne disent pas lequel des deux regroupements est le meilleur : aucune relecture humaine n'a encore été enregistrée sur ce poste.
+
 ## Horloge de la VM Docker
 
 Le 1er décembre, chaque créneau de collecte a tourné 2 à 4 fois : l'horloge de la VM Docker (WSL2) avait 76 s d'avance sur Windows et reculait par à-coups, et Cronicle relançait la même minute. Correctif : `wsl --shutdown` puis relancer Docker Desktop. Garde-fou dans le code : un run de thèmes dont l'entrée et la version sont identiques au run précédent est ignoré (journal : `"statut": "ignore"`).
