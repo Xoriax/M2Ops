@@ -145,8 +145,10 @@ def test_main_reports_database_failure(tmp_path, monkeypatch):
     assert last["success"] is False and last["error"]
 
 
-def test_cronicle_schedule_is_every_30_minutes():
-    quality, event = runpy.run_path(str(ROOT / "infra" / "cronicle" / "bootstrap_event.py"))["EVENTS"]
+def test_cronicle_schedule_is_every_30_minutes_then_quality_then_themes():
+    themes, quality, event = runpy.run_path(str(ROOT / "infra" / "cronicle" / "bootstrap_event.py"))["EVENTS"]
     assert event["chain"] == event["chain_error"] == quality["id"] and quality["timing"] is False
+    assert quality["chain"] == quality["chain_error"] == themes["id"] and themes["timing"] is False
+    assert "themes.pipeline" in themes["params"]["script"]
     assert event["timing"] == {"minutes": [0, 30]}  # sans "hours" : toutes les heures
     assert event["enabled"] == 1 and event["max_children"] == 1
