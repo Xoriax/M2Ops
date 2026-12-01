@@ -98,13 +98,13 @@ def load_snapshot(path):
 
 def check_candidate(cfg, rules, snapshot, encoder=None):
     """Evalue une configuration sur un snapshot (seuils seulement : pas d'historique hors base)."""
-    from themes.pipeline import compute
+    from themes.embed import Encoder, article_text
+    from themes.pipeline import compute, section_vectors
     head, articles, vectors = load_snapshot(snapshot)
+    encoder = encoder or Encoder(cfg["modele"])  # le modele n'est charge que s'il sert (rubriques, autre modele)
     if (head["modele"], head["modele_revision"]) != (cfg["modele"]["nom"], cfg["modele"]["revision"]):
-        from themes.embed import Encoder, article_text
-        encoder = encoder or Encoder(cfg["modele"])
         vectors = np.asarray(encoder.encode([article_text(a, cfg["texte"]) for a in articles]), dtype=np.float32)
-    themes, metrics, _ = compute(articles, vectors, cfg)
+    themes, metrics, _, _ = compute(articles, vectors, cfg, section_vectors(cfg, encoder))
     verdict, detail = judge(metrics, rules)
     return head, themes, metrics, verdict, detail
 
@@ -113,8 +113,9 @@ def report(cfg, head, themes, metrics, verdict, detail):
     lines = [f"## Evaluation de la configuration candidate `{cfg['hash']}`", "",
              f"Donnees : {head['n']} articles du {head['jour']} (snapshot). Modele `{cfg['modele']['nom']}`.", "",
              f"**Verdict : {summary(verdict, detail)}**", "", "| Metrique | Valeur |", "|---|---|",
-             *(f"| {k} | {v} |" for k, v in metrics.items()), "", "| Rang | Theme | Articles |", "|---|---|---|",
-             *(f"| {t['rang']} | {t['nom']} | {t['taille']} |" for t in themes)]
+             *(f"| {k} | {v} |" for k, v in metrics.items()), "",
+             "| Rang | Theme | Rubrique | Articles |", "|---|---|---|---|",
+             *(f"| {t['rang']} | {t['nom']} | {t['rubrique'] or ''} | {t['taille']} |" for t in themes)]
     return "\n".join(lines) + "\n"
 
 

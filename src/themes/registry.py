@@ -13,7 +13,7 @@ from psycopg.types.json import Jsonb
 
 from collector import db
 
-PARAM_KEYS = ("fenetre_h", "articles_min", "texte", "hdbscan", "nommage")
+PARAM_KEYS = ("fenetre_h", "articles_min", "texte", "hdbscan", "nommage", "rubriques")  # rubriques : depuis v2
 
 
 class RegistryError(Exception):
@@ -48,7 +48,7 @@ def register(conn, cfg, code_version):
             "INSERT INTO versions_modele (version, config_hash, modele, modele_revision, params, code_version, statut) "
             "VALUES (%s, %s, %s, %s, %s, %s, 'candidat')",
             (version, cfg["hash"], cfg["modele"]["nom"], cfg["modele"]["revision"],
-             Jsonb({k: cfg[k] for k in ("modele", *PARAM_KEYS)}), code_version))
+             Jsonb({k: cfg[k] for k in ("modele", *PARAM_KEYS) if k in cfg}), code_version))
     return version
 
 

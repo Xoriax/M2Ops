@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import numpy as np
 import yaml
 from psycopg.types.json import Jsonb
 
@@ -24,7 +25,7 @@ from collector import alert, db
 from collector.collect import log
 from collector.storage import FileStorage
 from themes import evaluate, registry
-from themes.cluster import NOISE, cluster, keywords, metrics
+from themes.cluster import NOISE, cluster, keywords, majority, metrics, sections
 from themes.embed import Encoder, article_text, embed
 
 DATA_DIR = os.environ.get("DATA_DIR", "data")
@@ -35,7 +36,7 @@ PARIS = ZoneInfo("Europe/Paris")
 
 def config_hash(cfg):
     """Empreinte du modele et des parametres (pas des commentaires du fichier)."""
-    keep = {k: cfg[k] for k in ("modele", *registry.PARAM_KEYS)}
+    keep = {k: cfg[k] for k in ("modele", *registry.PARAM_KEYS) if k in cfg}
     return hashlib.sha256(json.dumps(keep, sort_keys=True).encode()).hexdigest()[:12]
 
 
@@ -75,26 +76,47 @@ def build_themes(articles, texts, labels, probas, naming):
     return themes
 
 
-def compute(articles, vectors, cfg):
-    """Regroupe et nomme. Retourne (themes, metriques, labels). Fonction pure, partagee avec la CI."""
+def section_vectors(cfg, encoder):
+    """Vecteurs des descriptions de rubriques (quelques textes courts). None si la version n'a pas de rubriques."""
+    if not cfg.get("rubriques"):
+        return None
+    r = cfg["rubriques"]
+    return np.asarray(encoder.encode([r["prefixe"] + d for d in r["liste"].values()]), dtype=np.float32)
+
+
+def compute(articles, vectors, cfg, section_vecs=None):
+    """Regroupe, nomme, range en rubriques. Retourne (themes, metriques, labels, rubriques des articles).
+
+    Partagee avec la CI. Sans rubriques (version v1), la rubrique de chaque article et de chaque theme est None.
+    """
     labels, probas = cluster(vectors, cfg["hdbscan"])
     texts = [article_text(a, cfg["texte"]) for a in articles]
-    return build_themes(articles, texts, labels, probas, cfg["nommage"]), metrics(vectors, labels), labels
+    themes, result = build_themes(articles, texts, labels, probas, cfg["nommage"]), metrics(vectors, labels)
+    placed = [(None, None)] * len(articles)
+    if section_vecs is not None:
+        names, scores = sections(vectors, section_vecs, list(cfg["rubriques"]["liste"]))
+        placed = list(zip(names, scores.tolist(), strict=True))
+        result["rubriques"] = {n: names.count(n) for n in cfg["rubriques"]["liste"]}
+    by_id = {a["id"]: r for a, (r, _) in zip(articles, placed, strict=True)}
+    for t in themes:
+        t["rubrique"] = majority([by_id[a["id"]] for a, _ in t["articles"]]) if section_vecs is not None else None
+    return themes, result, labels, placed
 
 
-def write_artifacts(store, run_id, themes, articles, labels):
+def write_artifacts(store, run_id, themes, articles, labels, placed):
     """themes.json (themes nommes et leurs titres) et affectations.csv (tous les articles, bruit compris)."""
     folder = f"runs/{run_id}"
     store.write_text(f"{folder}/themes.json", json.dumps([
-        {"rang": t["rang"], "nom": t["nom"], "mots_cles": t["mots_cles"], "taille": t["taille"],
+        {"rang": t["rang"], "nom": t["nom"], "rubrique": t["rubrique"], "mots_cles": t["mots_cles"],
+         "taille": t["taille"],
          "articles": [{"id": a["id"], "source": a["source"], "titre": a["titre"], "probabilite": round(p, 4)}
                       for a, p in t["articles"]]} for t in themes], ensure_ascii=False, indent=2))
     rank_of = {a["id"]: t["rang"] for t in themes for a, _ in t["articles"]}
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
-    writer.writerow(["article_id", "source", "theme_rang", "titre"])
-    for a, g in zip(articles, labels, strict=True):
-        writer.writerow([a["id"], a["source"], "" if g == NOISE else rank_of[a["id"]], a["titre"]])
+    writer.writerow(["article_id", "source", "rubrique", "theme_rang", "titre"])
+    for a, g, (section, _) in zip(articles, labels, placed, strict=True):
+        writer.writerow([a["id"], a["source"], section or "", "" if g == NOISE else rank_of[a["id"]], a["titre"]])
     store.write_text(f"{folder}/affectations.csv", out.getvalue())
     return str(Path(store.root) / folder)
 
@@ -119,7 +141,7 @@ def run(conn, store, cfg, now, encoder, rules, send=alert.send, skip_unchanged=T
         if last and (last["version"], last["entree_hash"], last["statut"]) == (cfg.get("version"), digest, "ok"):
             log("themes", statut="ignore", raison=f"entree et version identiques au run {last['id']}")
             return None
-    params = {k: cfg[k] for k in registry.PARAM_KEYS} | {"config_version": cfg["hash"]}
+    params = {k: cfg[k] for k in registry.PARAM_KEYS if k in cfg} | {"config_version": cfg["hash"]}
     run_id = conn.execute(
         "INSERT INTO runs (debut, statut, fenetre_debut, fenetre_fin, n_articles, entree_hash, modele, "
         "modele_revision, params, code_version, version) "
@@ -130,13 +152,13 @@ def run(conn, store, cfg, now, encoder, rules, send=alert.send, skip_unchanged=T
         if len(articles) < cfg["articles_min"]:
             return finish(conn, run_id, "saute", {"n_articles": len(articles)})
         vectors, computed = embed(conn, articles, cfg, encoder)
-        themes, result, labels = compute(articles, vectors, cfg)
+        themes, result, labels, placed = compute(articles, vectors, cfg, section_vectors(cfg, encoder))
         result["embeddings_calcules"] = computed
         verdict, detail = evaluate.judge(result, rules, daily_history(conn, now), now.astimezone(PARIS).date())
-        folder = write_artifacts(store, run_id, themes, articles, labels)
+        folder = write_artifacts(store, run_id, themes, articles, labels, placed)
         with conn.transaction():
             if verdict != "recale":
-                store_themes(conn, run_id, themes)
+                store_themes(conn, run_id, themes, articles, placed)
             row = finish(conn, run_id, "ok", result, folder, verdict=verdict, detail=detail)
     except Exception as exc:
         finish(conn, run_id, "echec", erreur=f"{type(exc).__name__}: {exc}")
@@ -147,14 +169,17 @@ def run(conn, store, cfg, now, encoder, rules, send=alert.send, skip_unchanged=T
     return row
 
 
-def store_themes(conn, run_id, themes):
+def store_themes(conn, run_id, themes, articles, placed):
     for t in themes:
         theme_id = conn.execute(
-            "INSERT INTO themes (run_id, rang, nom, mots_cles, taille) VALUES (%s, %s, %s, %s, %s) RETURNING id",
-            (run_id, t["rang"], t["nom"], t["mots_cles"], t["taille"])).fetchone()["id"]
+            "INSERT INTO themes (run_id, rang, nom, mots_cles, taille, rubrique) VALUES (%s, %s, %s, %s, %s, %s) "
+            "RETURNING id", (run_id, t["rang"], t["nom"], t["mots_cles"], t["taille"], t["rubrique"])).fetchone()["id"]
         with conn.cursor() as cur:
             cur.executemany("INSERT INTO articles_themes (run_id, article_id, theme_id, probabilite) "
                             "VALUES (%s, %s, %s, %s)", [(run_id, a["id"], theme_id, p) for a, p in t["articles"]])
+    with conn.cursor() as cur:
+        cur.executemany("INSERT INTO articles_rubriques (run_id, article_id, rubrique, score) VALUES (%s, %s, %s, %s)",
+                        [(run_id, a["id"], r, sc) for a, (r, sc) in zip(articles, placed, strict=True) if r])
 
 
 def finish(conn, run_id, status, result=None, folder=None, erreur=None, verdict=None, detail=None):
