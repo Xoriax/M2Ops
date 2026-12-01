@@ -82,8 +82,22 @@ def write_artifacts(store, run_id, themes, articles, labels):
     return str(Path(store.root) / folder)
 
 
-def run(conn, store, cfg, now, encoder):
+def close_interrupted_runs(conn, send):
+    """Passe en echec les runs restes en_cours et alerte. A appeler avec le verrou des themes.
+
+    Un processus arrete de l'exterieur (memoire, delai, redemarrage) ne peut ni noter son echec ni alerter.
+    """
+    stale = [r["id"] for r in conn.execute("SELECT id FROM runs WHERE statut = 'en_cours' ORDER BY id")]
+    for run_id in stale:
+        finish(conn, run_id, "echec", erreur="run interrompu avant la fin : voir le journal Cronicle")
+    if stale:
+        names = ", ".join(f"run {i}" for i in stale)
+        send(f"Gazette : calcul des themes interrompu avant la fin ({names}). Voir le journal Cronicle.")
+
+
+def run(conn, store, cfg, now, encoder, send=alert.send):
     """Un run complet, trace du debut a la fin. Retourne la ligne runs finale."""
+    close_interrupted_runs(conn, send)  # avant le calcul, qui peut etre arrete a son tour
     articles = load_window(conn, now, cfg["fenetre_h"])
     params = {k: cfg[k] for k in ("fenetre_h", "articles_min", "texte", "hdbscan", "nommage")}
     params["config_version"] = cfg["version"]
