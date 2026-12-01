@@ -32,6 +32,12 @@ TEN = [
     ("z1", "Local bakery celebrates 100 years", "A family business turns one hundred."),
 ]
 TOPICS = {"budget": 0, "wildfire": 1, "football": 2}
+# regles d'evaluation sans borne : ces tests portent sur le run, pas sur les seuils (voir test_evaluation.py)
+OPEN = {"seuils": {}, "derive": {"jours": 2, "seuils": {}}}
+
+
+def no_alert(message):
+    return True
 
 
 class FakeEncoder:
@@ -75,7 +81,7 @@ def silver(conn, tmp_path):
 
 def small_cfg(**over):
     """Config du depot, avec des seuils adaptes a dix articles."""
-    return CFG | {"articles_min": 5, "hdbscan": {"min_cluster_size": 3, "min_samples": 2}} | over
+    return CFG | {"version": "v1", "articles_min": 5, "hdbscan": {"min_cluster_size": 3, "min_samples": 2}} | over
 
 
 # --- vectorisation et cache ---
@@ -150,10 +156,10 @@ def test_repo_config_is_valid():
 
 def test_run_stores_themes_and_traces_data_params_metrics_artifacts(silver):
     conn, store = silver
-    run = pipeline.run(conn, store, small_cfg(), NOW, FakeEncoder())
+    run = pipeline.run(conn, store, small_cfg(), NOW, FakeEncoder(), OPEN, send=no_alert)
 
     assert run["statut"] == "ok" and run["n_articles"] == 10 and run["fin"] is not None
-    assert run["modele_revision"] == CFG["modele"]["revision"] and run["params"]["config_version"] == CFG["version"]
+    assert run["modele_revision"] == CFG["modele"]["revision"] and run["params"]["config_version"] == CFG["hash"]
     assert len(run["entree_hash"]) == 64
     assert run["metriques"]["n_themes"] == 3 and run["metriques"]["part_bruit"] == 0.1
     assert run["metriques"]["embeddings_calcules"] == 10
@@ -171,9 +177,9 @@ def test_run_stores_themes_and_traces_data_params_metrics_artifacts(silver):
 
 def test_second_run_on_same_data_reuses_cache_and_gives_same_result(silver):
     conn, store = silver
-    first = pipeline.run(conn, store, small_cfg(), NOW, FakeEncoder())
+    first = pipeline.run(conn, store, small_cfg(), NOW, FakeEncoder(), OPEN, send=no_alert)
     enc = FakeEncoder()
-    second = pipeline.run(conn, store, small_cfg(), NOW, enc)
+    second = pipeline.run(conn, store, small_cfg(), NOW, enc, OPEN, send=no_alert, skip_unchanged=False)
     assert enc.calls == 0 and second["entree_hash"] == first["entree_hash"]
     assert {k: v for k, v in second["metriques"].items() if k != "embeddings_calcules"} == \
            {k: v for k, v in first["metriques"].items() if k != "embeddings_calcules"}
@@ -183,20 +189,20 @@ def test_second_run_on_same_data_reuses_cache_and_gives_same_result(silver):
 
 def test_window_excludes_articles_older_than_24h(silver):
     conn, store = silver
-    run = pipeline.run(conn, store, small_cfg(), NOW + timedelta(hours=17), FakeEncoder())
+    run = pipeline.run(conn, store, small_cfg(), NOW + timedelta(hours=17), FakeEncoder(), OPEN, send=no_alert)
     assert run["n_articles"] == 6  # publies de NOW-1h a NOW-10h : fenetre ]NOW-7h, NOW+17h], les 6 plus recents
 
 
 def test_too_few_articles_is_traced_as_skipped(silver):
     conn, store = silver
-    run = pipeline.run(conn, store, small_cfg(articles_min=50), NOW, FakeEncoder())
+    run = pipeline.run(conn, store, small_cfg(articles_min=50), NOW, FakeEncoder(), OPEN, send=no_alert)
     assert run["statut"] == "saute" and run["metriques"] == {"n_articles": 10}
     assert not conn.execute("SELECT * FROM themes").fetchall()
 
 
 def test_failed_run_is_traced_and_keeps_previous_themes(silver):
     conn, store = silver
-    ok = pipeline.run(conn, store, small_cfg(), NOW, FakeEncoder())
+    ok = pipeline.run(conn, store, small_cfg(), NOW, FakeEncoder(), OPEN, send=no_alert)
 
     class Broken:
         def encode(self, texts):
@@ -204,7 +210,7 @@ def test_failed_run_is_traced_and_keeps_previous_themes(silver):
 
     conn.execute("DELETE FROM embeddings")
     with pytest.raises(RuntimeError):
-        pipeline.run(conn, store, small_cfg(), NOW, Broken())
+        pipeline.run(conn, store, small_cfg(), NOW, Broken(), OPEN, send=no_alert, skip_unchanged=False)
     failed = conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 1").fetchone()
     assert failed["statut"] == "echec" and "modele absent" in failed["erreur"]
     assert {t["run_id"] for t in conn.execute("SELECT run_id FROM themes_courants")} == {ok["id"]}
