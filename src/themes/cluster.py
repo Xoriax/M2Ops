@@ -35,7 +35,7 @@ def keywords(texts, labels, n_words, extra_stop_words=()):
 
 
 def metrics(vectors, labels):
-    """Nombre de themes, taille mediane, part de bruit, silhouette (cosinus, hors bruit)."""
+    """Nombre de themes, taille mediane, part du plus gros theme (parmi les classes), bruit, silhouette (cosinus)."""
     labels = np.asarray(labels)
     assigned = labels != NOISE
     sizes = np.bincount(labels[assigned]) if assigned.any() else np.array([], dtype=int)
@@ -48,6 +48,7 @@ def metrics(vectors, labels):
         "n_articles": int(len(labels)),
         "n_themes": n_themes,
         "taille_mediane": float(np.median(sizes)) if n_themes else 0.0,
+        "part_plus_gros": round(float(sizes.max() / sizes.sum()), 4) if n_themes else 0.0,
         "part_bruit": round(float((~assigned).mean()), 4) if len(labels) else 0.0,
         "silhouette": silhouette,
     }
