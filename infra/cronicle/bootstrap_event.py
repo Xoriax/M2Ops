@@ -15,6 +15,8 @@ LEGACY_IDS = [f"gazettecollect{n}" for n in range(1, 5)]  # ancien planning de 4
 SCRIPT = "#!/bin/sh\ncd /app\npython -m collector.collect\nrc=$?\npython -m collector.alert $rc\nexit $rc\n"
 QUALITY_SCRIPT = "#!/bin/sh\ncd /app\nexec python -m quality.pipeline\n"
 THEMES_SCRIPT = "#!/bin/sh\ncd /app\nexec python -m themes.pipeline\n"
+# en octets. Remplace pour les themes la limite generale de Cronicle (1 Gio) : torch et le modele montent a 1,1 Gio
+THEMES_MEMORY_LIMIT = 3 * 1024**3
 COMMON = {
     "enabled": 1,
     "category": "general",
@@ -30,7 +32,8 @@ EVENTS = [
     # sans horaire, chaque evenement lance le suivant (reussi ou non : un controle faux n'empeche pas les themes).
     # Crees dans l'ordre inverse de la chaine, car un evenement doit exister avant qu'on y fasse reference.
     {**COMMON, "id": "gazettethemes", "title": "Gazette : themes du jour apres chaque passage qualite",
-     "timing": False, "params": {"script": THEMES_SCRIPT, "annotate": 1, "json": 0}},
+     "timing": False, "memory_limit": THEMES_MEMORY_LIMIT,
+     "params": {"script": THEMES_SCRIPT, "annotate": 1, "json": 0}},
     {**COMMON, "id": "gazettequalite", "title": "Gazette : qualite apres chaque collecte", "timing": False,
      "chain": "gazettethemes", "chain_error": "gazettethemes",
      "params": {"script": QUALITY_SCRIPT, "annotate": 1, "json": 0}},
