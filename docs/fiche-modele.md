@@ -64,5 +64,5 @@ Run 16 (v1), 1er décembre 2026 : **6 articles sur 10 bien placés** (relu par V
 
 | Version | Paramètres | En service | Par | Raison |
 |---|---|---|---|---|
-| v1 | `min_cluster_size` 5, `min_samples` 3 | depuis le 1er décembre 2026 | init | première version du registre (TD 5) |
-| v2 (candidate) | `min_samples` 2, 11 rubriques | après merge et déploiement | deploiement:<sha> | moins de bruit (48 %), reste sous la borne du plus gros thème les jours de match, rubriques demandées à la relecture |
+| v1 | `min_cluster_size` 5, `min_samples` 3 | 1er décembre 2026, 15 h 12 à 15 h 58 (Paris), puis le temps du test de retour arrière | init | première version du registre (TD 5) |
+| v2 | `min_samples` 2, 11 rubriques | depuis le 1er décembre 2026, 15 h 58 (Paris), run d'évaluation 19 | deploiement:28f5bb4, puis Vince après le test de retour arrière | moins de bruit (48 %), reste sous la borne du plus gros thème les jours de match, rubriques demandées à la relecture |
