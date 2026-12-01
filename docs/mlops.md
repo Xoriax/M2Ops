@@ -232,7 +232,7 @@ Une configuration déjà connue du registre n'est jamais re-promue automatiqueme
 
 ### Déploiement automatique (`bin/deploy`)
 
-La pile tourne pour l'instant sur un poste Windows : GitHub ne peut pas la redémarrer. `bin/deploy` tourne sur la machine, ne fait rien hors de `main` ou avec des modifications locales, et redéploie si `origin/main` a avancé. **Pour l'instant il est lancé à la main après un merge** : c'est le seul geste manuel du circuit. Le déploiement sur Azure est prévu, il remplacera cette étape (la CI publiera l'image et la plateforme la déploiera).
+La pile tourne pour l'instant sur un poste Windows : GitHub ne peut pas la redémarrer. `bin/deploy` tourne sur la machine, ne fait rien hors de `main` ou avec des modifications locales, et redéploie si `origin/main` a avancé. **Pour l'instant il est lancé à la main après un merge**, depuis `main` : `git checkout main && bin/deploy`. C'est le seul geste manuel du circuit. La version déployée est notée dans `data/state/deploy_sha` : le script redéploie dès que `origin/main` en diffère, même si on a fait `git pull` avant (`--force` redéploie quoi qu'il arrive). Le déploiement sur Azure est prévu, il remplacera cette étape (la CI publiera l'image et la plateforme la déploiera).
 
 Pas de tâche Cronicle pour ça : il faudrait donner au conteneur l'accès au démon Docker, c'est-à-dire le contrôle de la machine depuis une interface web.
 
@@ -244,6 +244,30 @@ docker compose exec cronicle python -m themes.registry promouvoir v2 --par <pren
 ```
 
 `retour-arriere` remet en service la version qui tournait avant l'actuelle (lue dans le journal `promotions`), archive l'actuelle et trace le changement. `promouvoir` remet une version précise. `--relancer` lance un run tout de suite avec la version remise en service (sinon : au prochain passage, dans 30 min au plus). Le test automatique (`tests/test_evaluation.py`) fait l'aller-retour v1, v2, v1, v2 et vérifie le journal et les paramètres lus par le pipeline.
+
+### Exécuté le 1er décembre 2026
+
+Après le merge de la PR #15 et `bin/deploy`, la chaîne Cronicle (qualité puis thèmes) a enregistré v2, l'a évaluée (run 19 : 16 thèmes, bruit 50 %, plus gros thème 11 %, `accepte`) et promue. Puis l'aller-retour, à la main :
+
+```
+$ python -m themes.registry retour-arriere --par Vince --raison "test du retour arriere (TD 6)" --relancer
+[registre] retour arriere : v2 -> v1
+-> run 20 en v1 : 13 thèmes, bruit 56 %, sans rubriques (v1 n'en a pas)
+$ python -m themes.registry promouvoir v2 --par Vince --raison "fin du test : retour a la version actuelle (TD 6)" --relancer
+[registre] promotion : v1 -> v2
+-> run 21 en v2 : 16 thèmes, bruit 50 %, 11 rubriques
+```
+
+Journal `promotions` (heures UTC) :
+
+```
+2026-12-01 14:12  init           - -> v1  par init : premiere version du registre
+2026-12-01 14:58  promotion      v1 -> v2  par deploiement:28f5bb4 : run 19 accepte apres deploiement
+2026-12-01 14:58  retour_arriere v2 -> v1  par Vince : test du retour arriere (TD 6)
+2026-12-01 14:58  promotion      v1 -> v2  par Vince : fin du test : retour a la version actuelle (TD 6)
+```
+
+Pendant le retour arrière, l'image livrée contenait toujours la configuration v2 : elle n'a pas été re-promue, le registre l'avait déjà vue.
 
 ## Horloge de la VM Docker
 

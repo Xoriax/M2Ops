@@ -1,8 +1,9 @@
 #!/bin/sh
-# Deploiement continu : si origin/main a avance, met a jour le depot et redemarre la pile avec la nouvelle image.
+# Deploiement continu : si origin/main differe de la version deployee, met a jour le depot et redemarre la pile.
 # Au run de themes suivant, une configuration nouvelle est enregistree, evaluee et promue (voir docs/mlops.md).
 # A lancer apres un merge, a la main pour l'instant (deploiement sur Azure prevu, voir docs/mlops.md).
 # Ne fait rien hors de main ou avec des modifications locales : on ne deploie pas un poste de developpement.
+# La version deployee est notee dans data/state/deploy_sha : un "git pull" fait a la main ne bloque pas le deploiement.
 set -e
 cd "$(dirname "$0")/.."
 now() { date '+%Y-%m-%d %H:%M:%S'; }
@@ -10,11 +11,15 @@ branch="$(git rev-parse --abbrev-ref HEAD)"
 if [ "$branch" != main ]; then echo "$(now) [deploy] ignore : branche $branch (pas main)"; exit 0; fi
 if [ -n "$(git status --porcelain)" ]; then echo "$(now) [deploy] ignore : modifications locales"; exit 0; fi
 git fetch -q origin main
-if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] && [ "${1:-}" != "--force" ]; then
-  echo "$(now) [deploy] a jour ($(git rev-parse --short HEAD))"; exit 0
+target="$(git rev-parse origin/main)"
+deployed="$(cat data/state/deploy_sha 2>/dev/null || echo aucune)"
+if [ "$target" = "$deployed" ] && [ "${1:-}" != "--force" ]; then
+  echo "$(now) [deploy] a jour ($(git rev-parse --short "$target") deja deployee)"; exit 0
 fi
 git merge -q --ff-only origin/main
 export GIT_SHA="$(git describe --always --dirty)"
-echo "$(now) [deploy] deploiement de $GIT_SHA"
+echo "$(now) [deploy] deploiement de $GIT_SHA (avant : $deployed)"
 docker compose up -d --build
+mkdir -p data/state
+echo "$target" > data/state/deploy_sha
 echo "$(now) [deploy] fait : $GIT_SHA en service, la configuration sera evaluee au prochain run de themes"
