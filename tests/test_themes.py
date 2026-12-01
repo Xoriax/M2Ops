@@ -1,6 +1,7 @@
 import csv
 import hashlib
 import json
+import runpy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -215,6 +216,56 @@ def test_failed_run_is_traced_and_keeps_previous_themes(silver):
     failed = conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 1").fetchone()
     assert failed["statut"] == "echec" and "modele absent" in failed["erreur"]
     assert {t["run_id"] for t in conn.execute("SELECT run_id FROM themes_courants")} == {ok["id"]}
+
+
+# --- run arrete de l'exterieur (memoire, delai, redemarrage) ---
+
+class Killed:
+    """Arret brutal pendant le calcul : BaseException echappe au except du run, qui reste en_cours."""
+
+    def encode(self, texts):
+        raise KeyboardInterrupt
+
+
+def kill_one_run(conn, store, send):
+    conn.execute("DELETE FROM embeddings")  # sans cache, le run doit passer par le modele
+    with pytest.raises(KeyboardInterrupt):
+        pipeline.run(conn, store, small_cfg(), NOW, Killed(), OPEN, send=send)
+
+
+def statuses(conn):
+    return [r["statut"] for r in conn.execute("SELECT statut FROM runs ORDER BY id")]
+
+
+def test_next_run_closes_the_interrupted_one_and_alerts_once(silver):
+    conn, store = silver
+    sent = []
+    kill_one_run(conn, store, sent.append)
+    assert statuses(conn) == ["en_cours"] and not sent
+
+    pipeline.run(conn, store, small_cfg(), NOW, FakeEncoder(), OPEN, send=sent.append)
+    # meme entree : sans skip_unchanged=False, ce second run serait ignore (garde-fou du TD 6)
+    pipeline.run(conn, store, small_cfg(), NOW, FakeEncoder(), OPEN, send=sent.append, skip_unchanged=False)
+
+    first = conn.execute("SELECT * FROM runs ORDER BY id LIMIT 1").fetchone()
+    assert statuses(conn) == ["echec", "ok", "ok"]
+    assert first["fin"] is not None and "interrompu" in first["erreur"]
+    assert len(sent) == 1 and f"run {first['id']}" in sent[0]
+
+
+def test_interrupted_run_is_alerted_even_if_the_next_one_is_killed_too(silver):
+    conn, store = silver
+    sent = []
+    kill_one_run(conn, store, sent.append)
+    kill_one_run(conn, store, sent.append)  # l'alerte part avant le calcul, qui est arrete a son tour
+    assert statuses(conn) == ["echec", "en_cours"] and len(sent) == 1
+
+
+def test_themes_event_may_use_more_than_the_cronicle_default_memory():
+    events = {e["id"]: e for e in runpy.run_path(str(ROOT / "infra" / "cronicle" / "bootstrap_event.py"))["EVENTS"]}
+    # Cronicle arrete par defaut un job au-dela de 1 Gio (job_memory_max) : trop peu pour charger torch et le modele
+    assert events["gazettethemes"]["memory_limit"] == 3 * 1024**3
+    assert [i for i, e in events.items() if "memory_limit" in e] == ["gazettethemes"]
 
 
 # --- vrai modele (present dans l'image Docker ; ignore ailleurs s'il n'est pas deja telecharge) ---

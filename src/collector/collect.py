@@ -14,7 +14,7 @@ from collector.fetch import fetch_feed
 from collector.normalize import raw_item
 from collector.registry import SourceRegistry
 from collector.sources import load_sources
-from collector.storage import FileStorage
+from collector.storage import FileStorage, StorageError
 
 DATA_DIR = os.environ.get("DATA_DIR", "data")
 PAUSE_BETWEEN_SOURCES = 1.0
@@ -43,6 +43,8 @@ def collect_source(source, store, now):
             items = [i for e in entries if (i := raw_item(e, source, now))]
             rep["written"] = sum(store.write_raw_item(i) for i in items)
             rep["ignored"] = rep["received"] - rep["written"]
+    except StorageError:  # panne de notre cote : le passage echoue, sans compter d'echec a la source
+        raise
     except Exception as exc:  # une source ne bloque jamais les autres
         rep.update(status="error", error=f"{type(exc).__name__}: {exc}")
     rep["duration_s"] = round(time.monotonic() - t0, 2)
@@ -72,12 +74,14 @@ def run(conn, store, sources, now):
             time.sleep(PAUSE_BETWEEN_SOURCES)
         reports[source["name"]] = collect_source(source, store, now)
 
-    # plusieurs sources essayees, aucune reponse HTTP : la panne est de notre cote, on n'endort personne
-    local_outage = len(due) > 1 and all(r["status"] == "error" and r["http_code"] is None for r in reports.values())
+    # au moins deux sources et plus de la moitie sans reponse HTTP : la panne est probablement de notre cote
+    unanswered = {n for n, r in reports.items() if r["status"] == "error" and r["http_code"] is None}
+    local_outage = len(unanswered) >= 2 and len(unanswered) > len(reports) / 2
 
     for source in due:
         rep = reports[source["name"]]
-        message = None if local_outage else record(registry, source, rep, now)
+        spared = local_outage and source["name"] in unanswered
+        message = None if spared else record(registry, source, rep, now)
         if message:
             events.append(message)
         del rep["etag"], rep["last_modified"]
@@ -118,9 +122,10 @@ def main():
     url = os.environ.get("HEALTHCHECK_URL")
     if result["success"] and url:
         try:
-            requests.get(url, timeout=10)
+            requests.get(url, timeout=10).raise_for_status()
         except requests.RequestException as exc:
-            log("healthcheck", erreur=str(exc))
+            # le message de l'exception contient l'URL de ping, qui est un secret
+            log("healthcheck", erreur=type(exc).__name__)
     return 0 if result["success"] else 1
 
 

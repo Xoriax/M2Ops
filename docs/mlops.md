@@ -81,6 +81,14 @@ Toute modification du fichier change `config_version` (début du sha256 du fichi
 
 Le run est créé **avant** le calcul : un plantage laisse donc une trace. Les thèmes et le passage à `ok` sont écrits dans la même transaction. Un verrou Postgres empêche deux runs simultanés.
 
+### Mémoire et runs interrompus
+
+Par défaut, Cronicle arrête un job qui dépasse 1 Gio. L'événement `gazettethemes` a sa propre limite, **3 Gio** (`THEMES_MEMORY_LIMIT` dans `infra/cronicle/bootstrap_event.py`). Mesure du 1er décembre 2026, vrai modèle sur des textes fictifs d'environ 600 caractères : pic de 841 Mio au chargement du modèle, puis 1 096 Mio pour 400 articles et 1 099 Mio pour 1 000 articles sur toute la chaîne.
+
+Panne du 1er décembre 2026 : au premier passage après le déploiement, Cronicle a arrêté le run 1 (`Exceeded memory limit of 1 GB`) avant l'écriture du cache des vecteurs. Un run dont tous les vecteurs sont déjà en cache ne charge pas le modèle : sa réussite ne prouve pas que la limite suffit.
+
+Un processus arrêté de l'extérieur (mémoire, délai, redémarrage) ne peut ni noter son échec ni alerter : son run reste `en_cours`. Le run suivant, une fois le verrou pris et **avant** de charger le modèle, le passe en `echec` et envoie une alerte sur le webhook. L'alerte arrive donc au passage suivant, 30 minutes plus tard au maximum si la collecte tourne. Elle n'est envoyée qu'une fois : si l'envoi échoue, il reste le statut en base et le journal Cronicle.
+
 Pourquoi une table `runs` plutôt que MLflow : Postgres est déjà là, rien à ajouter au déploiement, et `themes.run_id` relie directement les thèmes en base au run qui les a produits. MLflow apporterait une interface de comparaison, utile quand on testera plusieurs modèles.
 
 ## Où regarder

@@ -131,8 +131,22 @@ def daily_history(conn, before, days=30):
     return {r["jour"]: r["metriques"] for r in rows}
 
 
+def close_interrupted_runs(conn, send):
+    """Passe en echec les runs restes en_cours et alerte. A appeler avec le verrou des themes.
+
+    Un processus arrete de l'exterieur (memoire, delai, redemarrage) ne peut ni noter son echec ni alerter.
+    """
+    stale = [r["id"] for r in conn.execute("SELECT id FROM runs WHERE statut = 'en_cours' ORDER BY id")]
+    for run_id in stale:
+        finish(conn, run_id, "echec", erreur="run interrompu avant la fin : voir le journal Cronicle")
+    if stale:
+        names = ", ".join(f"run {i}" for i in stale)
+        send(f"Gazette : calcul des themes interrompu avant la fin ({names}). Voir le journal Cronicle.")
+
+
 def run(conn, store, cfg, now, encoder, rules, send=alert.send, skip_unchanged=True):
     """Un run complet, trace du debut a la fin. Retourne la ligne runs finale, ou None s'il est ignore."""
+    close_interrupted_runs(conn, send)  # avant le calcul, qui peut etre arrete a son tour
     articles = load_window(conn, now, cfg["fenetre_h"])
     digest = input_hash(articles, cfg["texte"])
     if skip_unchanged:

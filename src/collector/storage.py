@@ -4,6 +4,10 @@ import os
 from pathlib import Path
 
 
+class StorageError(Exception):
+    """Ecriture impossible de notre cote (disque plein, droits refuses) : la source n'y est pour rien."""
+
+
 def _atomic_write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -36,9 +40,12 @@ class FileStorage:
     def write_raw_item(self, item):
         """Ecrit bronze/articles_bruts/<source>/<id>.json. Retourne False si l'item existe deja."""
         path = self.raw / _slug(item["source"]) / f"{item['id']}.json"
-        if path.exists():
-            return False
-        _atomic_write(path, json.dumps(item, ensure_ascii=False, indent=2))
+        try:
+            if path.exists():
+                return False
+            _atomic_write(path, json.dumps(item, ensure_ascii=False, indent=2))
+        except OSError as exc:
+            raise StorageError(f"ecriture impossible de {path} : {type(exc).__name__}: {exc}") from exc
         return True
 
     def raw_ids(self):

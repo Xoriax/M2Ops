@@ -1,11 +1,12 @@
 """Collecte de bout en bout : vrai serveur HTTP local et vraie base Postgres."""
+import contextlib
 import json
 import runpy
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from collector import collect, db
+from collector import collect, db, storage
 from collector.registry import MAX_FAILURES, WAKE_AFTER, SourceRegistry
 from collector.storage import FileStorage
 from conftest import ROOT
@@ -113,6 +114,30 @@ def test_local_network_outage_puts_nobody_to_sleep(conn, tmp_path):
     assert state(conn, "A")["echecs_consecutifs"] == 0
 
 
+def test_partial_network_outage_only_spares_unanswered_sources(conn, feed_server, tmp_path):
+    dead = [source("http://127.0.0.1:1/rss", n) for n in ("A", "B")]
+    result = collect.run(conn, FileStorage(tmp_path), [*dead, source(feed_server.url)], NOW)
+    assert result["local_outage"] and result["success"]
+    assert [state(conn, n)["echecs_consecutifs"] for n in ("A", "B")] == [0, 0]
+    assert state(conn)["derniere_reussite"] == NOW
+
+
+def test_half_of_sources_unanswered_still_counts(conn, feed_server, tmp_path):
+    dead = [source("http://127.0.0.1:1/rss", n) for n in ("A", "B")]
+    alive = [source(feed_server.url, n) for n in ("C", "D")]
+    result = collect.run(conn, FileStorage(tmp_path), [*dead, *alive], NOW)
+    assert not result["local_outage"]
+    assert [state(conn, n)["echecs_consecutifs"] for n in ("A", "B")] == [1, 1]
+
+
+def test_http_errors_count_even_when_most_sources_fail(conn, feed_server, tmp_path):
+    feed_server.status = 404
+    sources = [source(feed_server.url, n) for n in ("A", "B", "C")]
+    result = collect.run(conn, FileStorage(tmp_path), sources, NOW)
+    assert not result["local_outage"]
+    assert [state(conn, n)["echecs_consecutifs"] for n in ("A", "B", "C")] == [1, 1, 1]
+
+
 def test_manually_disabled_source_never_wakes_and_new_url_resets_state(conn, feed_server, tmp_path):
     store, demo = FileStorage(tmp_path), source(feed_server.url)
     collect.run(conn, store, [demo], NOW)
@@ -123,6 +148,39 @@ def test_manually_disabled_source_never_wakes_and_new_url_resets_state(conn, fee
     conn.execute("UPDATE sources SET en_sommeil_depuis = %s, echecs_consecutifs = 3", (NOW,))
     SourceRegistry(conn).sync([source(feed_server.url + "2")])
     assert state(conn)["actif"] and state(conn)["echecs_consecutifs"] == 0
+
+
+def test_storage_failure_fails_the_run_without_blaming_the_source(conn, feed_server, tmp_path):
+    feed_server.etag = '"v1"'
+    (tmp_path / "bronze").write_text("un fichier a la place du dossier", encoding="utf-8")
+    with pytest.raises(storage.StorageError):
+        collect.run(conn, FileStorage(tmp_path), [source(feed_server.url)], NOW)
+    row = state(conn)
+    assert row["actif"] and row["echecs_consecutifs"] == 0
+    # ni reussite ni etag : le flux sera retelecharge au passage suivant
+    assert row["derniere_reussite"] is None and row["etag"] is None
+
+
+@pytest.fixture
+def successful_run(monkeypatch, tmp_path):
+    """main() sans base ni flux : la collecte est reputee reussie."""
+    monkeypatch.setattr(collect, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(collect.db, "connect", lambda: contextlib.nullcontext())
+    monkeypatch.setattr(collect.db, "try_lock", lambda conn: True)
+    monkeypatch.setattr(collect.db, "migrate", lambda conn: [])
+    monkeypatch.setattr(collect, "load_sources", lambda: [])
+    monkeypatch.setattr(collect, "run", lambda *args: {"success": True})
+
+
+@pytest.mark.parametrize("url, error", [("http://127.0.0.1:1/ping/JETON-SECRET", "ConnectionError"),
+                                        (None, "HTTPError")])
+def test_failed_healthcheck_is_logged_without_its_url(successful_run, feed_server, monkeypatch, capsys, url, error):
+    feed_server.status = 500
+    monkeypatch.setenv("HEALTHCHECK_URL", url or f"{feed_server.url}/JETON-SECRET")
+    assert collect.main() == 0  # le ping rate ne fait pas echouer la collecte
+    out = capsys.readouterr().out
+    assert json.loads(out.splitlines()[-1])["erreur"] == error
+    assert "JETON-SECRET" not in out
 
 
 def test_one_structured_log_line_per_source(conn, feed_server, tmp_path, capsys):
