@@ -13,6 +13,9 @@ RULES = evaluate.load_rules(ROOT / "config" / "evaluation.yaml")
 GOOD = {"n_articles": 300, "n_themes": 12, "taille_mediane": 9.0, "part_plus_gros": 0.15, "part_bruit": 0.55,
         "silhouette": 0.2}
 TODAY = date(2026, 12, 1)
+# trois rubriques que FakeEncoder sait reconnaitre (budget, wildfire, football)
+SECTIONS = {"rubriques": {"prefixe": "News about ",
+                          "liste": {"politique": "budget", "nature": "wildfire", "sport": "football"}}}
 
 
 def cfg(**hdbscan):
@@ -160,16 +163,46 @@ def test_rollback_without_previous_version_is_refused(silver):
 
 # --- snapshot et verification de la CI ---
 
-def test_snapshot_roundtrip_and_ci_check(silver, tmp_path):
+def test_snapshot_roundtrip_and_ci_check(silver, tmp_path, monkeypatch):
     conn, _ = silver
-    embed(conn, articles(), CFG, FakeEncoder())  # vecteurs en cache : l'export ne charge pas le vrai modele
+    monkeypatch.setattr("themes.embed.Encoder", lambda model: FakeEncoder())  # rubriques : pas le vrai modele
+    embed(conn, articles(), CFG, FakeEncoder())  # vecteurs en cache : l'export ne recalcule rien
     path = tmp_path / "snapshot.jsonl.gz"
     assert evaluate.export(conn, CFG, date(2026, 12, 1), path) == 10
 
-    head, themes, metrics, verdict, _ = evaluate.check_candidate(cfg(), OPEN, path)
+    head, themes, metrics, verdict, _ = evaluate.check_candidate(cfg() | SECTIONS, OPEN, path)
     assert head["n"] == 10 and metrics["n_themes"] == 3 and verdict == "accepte"
+    assert sorted(t["rubrique"] for t in themes) == ["nature", "politique", "sport"]
     # la configuration du depot (min_cluster_size 5) ne trouve aucun theme sur 10 articles : la CI echoue
     assert evaluate.main(["verifier", "--snapshot", str(path)]) == 1
+
+
+# --- rubriques ---
+
+def test_every_article_gets_a_section_and_each_theme_its_majority_section(silver):
+    conn, store = silver
+    run = pipeline.run(conn, store, cfg() | SECTIONS, NOW, FakeEncoder(), OPEN, send=no_alert)
+
+    assert run["metriques"]["rubriques"]["politique"] == 3 and sum(run["metriques"]["rubriques"].values()) == 10
+    themes = {t["nom"].split(" / ")[0]: t["rubrique"] for t in conn.execute("SELECT * FROM themes_courants")}
+    assert themes["budget"] == "politique" and themes["wildfire"] == "nature"
+    current = {a["id"]: a for a in conn.execute("SELECT * FROM articles_courants")}
+    assert len(current) == 10 and current["z1"]["theme_id"] is None and current["z1"]["rubrique"]  # bruit compris
+    assert current["c1"]["rubrique"] == "sport" and current["c1"]["theme_id"] is not None
+
+
+def test_version_without_sections_still_runs(silver):
+    conn, store = silver
+    v1 = {k: v for k, v in cfg().items() if k != "rubriques"}  # comme v1 dans le registre (avant les rubriques)
+    run = pipeline.run(conn, store, v1, NOW, FakeEncoder(), OPEN, send=no_alert)
+    assert run["verdict"] == "accepte" and "rubriques" not in run["metriques"] and "rubriques" not in run["params"]
+    assert {t["rubrique"] for t in conn.execute("SELECT rubrique FROM themes_courants")} == {None}
+    assert not conn.execute("SELECT * FROM articles_rubriques").fetchall()
+
+
+def test_repo_sections_are_valid():
+    sections = CFG["rubriques"]["liste"]
+    assert len(sections) == 11 and {"sports", "world", "crime"} <= set(sections) and all(sections.values())
 
 
 # --- relecture humaine ---

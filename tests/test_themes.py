@@ -180,7 +180,8 @@ def test_second_run_on_same_data_reuses_cache_and_gives_same_result(silver):
     first = pipeline.run(conn, store, small_cfg(), NOW, FakeEncoder(), OPEN, send=no_alert)
     enc = FakeEncoder()
     second = pipeline.run(conn, store, small_cfg(), NOW, enc, OPEN, send=no_alert, skip_unchanged=False)
-    assert enc.calls == 0 and second["entree_hash"] == first["entree_hash"]
+    # aucun article revectorise : seules les descriptions des rubriques passent par le modele
+    assert enc.texts == len(CFG["rubriques"]["liste"]) and second["entree_hash"] == first["entree_hash"]
     assert {k: v for k, v in second["metriques"].items() if k != "embeddings_calcules"} == \
            {k: v for k, v in first["metriques"].items() if k != "embeddings_calcules"}
     # les themes courants sont ceux du dernier run
