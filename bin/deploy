@@ -1,25 +1,62 @@
 #!/bin/sh
-# Deploiement continu : si origin/main differe de la version deployee, met a jour le depot et redemarre la pile.
+# Deploiement continu : si origin/main differe de la version deployee ET que sa CI est verte, met a jour le depot,
+# construit l'image, puis redemarre la pile loin des passages planifies.
 # Au run de themes suivant, une configuration nouvelle est enregistree, evaluee et promue (voir docs/mlops.md).
-# A lancer apres un merge, a la main pour l'instant (deploiement sur Azure prevu, voir docs/mlops.md).
+# Lance toutes les 5 min par le minuteur installe avec bin/deploy-auto, ou a la main.
 # Ne fait rien hors de main ou avec des modifications locales : on ne deploie pas un poste de developpement.
 # La version deployee est notee dans data/state/deploy_sha : un "git pull" fait a la main ne bloque pas le deploiement.
+# --force redeploie une version deja deployee ; il ne contourne pas la CI.
 set -e
 cd "$(dirname "$0")/.."
-now() { date '+%Y-%m-%d %H:%M:%S'; }
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') [deploy] $*"; }
+
+# vrai si une collecte, un passage qualite ou un run de themes tient son verrou Postgres (pile arretee : faux)
+busy() {
+  locks="$(docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc \
+    "SELECT count(*) FROM pg_locks WHERE locktype = '\''advisory'\'' AND objid BETWEEN 720302 AND 720304"' \
+    2>/dev/null)" || return 1
+  [ "${locks:-0}" != 0 ]
+}
+
 branch="$(git rev-parse --abbrev-ref HEAD)"
-if [ "$branch" != main ]; then echo "$(now) [deploy] ignore : branche $branch (pas main)"; exit 0; fi
-if [ -n "$(git status --porcelain)" ]; then echo "$(now) [deploy] ignore : modifications locales"; exit 0; fi
+if [ "$branch" != main ]; then log "ignore : branche $branch (pas main)"; exit 0; fi
+if [ -n "$(git status --porcelain)" ]; then log "ignore : modifications locales"; exit 0; fi
+mkdir -p data/state
+if command -v flock >/dev/null 2>&1; then
+  exec 9>data/state/deploy.lock
+  if ! flock -n 9; then log "ignore : un deploiement est deja en cours"; exit 0; fi
+fi
 git fetch -q origin main
 target="$(git rev-parse origin/main)"
+short="$(git rev-parse --short "$target")"
 deployed="$(cat data/state/deploy_sha 2>/dev/null || echo aucune)"
 if [ "$target" = "$deployed" ] && [ "${1:-}" != "--force" ]; then
-  echo "$(now) [deploy] a jour ($(git rev-parse --short "$target") deja deployee)"; exit 0
+  log "a jour ($short deja deployee)"; exit 0
 fi
-git merge -q --ff-only origin/main
+
+python="$(command -v python3 || command -v python)" || { log "refuse : python introuvable"; exit 1; }
+ci=0
+"$python" infra/deploy/ci_gate.py ci "$(git remote get-url origin)" "$target" || ci=$?
+case "$ci" in
+  0) ;;
+  3) log "attente : la CI de $short n'est pas terminee"; exit 0 ;;
+  *) log "refuse : la CI de $short n'est pas verte (code $ci), rien ne change"; exit 1 ;;
+esac
+
+git merge -q --ff-only "$target"
 export GIT_SHA="$(git describe --always --dirty)"
-echo "$(now) [deploy] deploiement de $GIT_SHA (avant : $deployed)"
-docker compose up -d --build
-mkdir -p data/state
+log "construction de $GIT_SHA (avant : $deployed)"
+docker compose build
+
+# recreer les conteneurs couperait un calcul en cours, ou ferait manquer le passage suivant
+tries=0
+until "$python" infra/deploy/ci_gate.py fenetre && ! busy; do
+  tries=$((tries + 1))
+  if [ "$tries" -ge 60 ]; then log "abandon : pas de moment libre pour redemarrer, nouvel essai plus tard"; exit 1; fi
+  if [ "$tries" -eq 1 ]; then log "image prete, redemarrage reporte apres le passage planifie"; fi
+  sleep 20
+done
+
+docker compose up -d
 echo "$target" > data/state/deploy_sha
-echo "$(now) [deploy] fait : $GIT_SHA en service, la configuration sera evaluee au prochain run de themes"
+log "fait : $GIT_SHA en service, la configuration sera evaluee au prochain run de themes"

@@ -219,7 +219,7 @@ Changer un paramètre ou le modèle, c'est une PR. Personne ne modifie la produc
                     évaluée sur les articles d'hier avec les seuils ; recalée, la PR est rouge
 3. revue + merge    la PR verte est relue et fusionnée dans main
 4. CI (main)        image construite et publiée (tag horodaté + sha)
-5. déploiement      bin/deploy (à la main pour l'instant, Azure prévu) : git pull, docker compose up --build
+5. déploiement      bin/deploy, lancé par un minuteur sur le poste : seulement si la CI de ce commit de main est verte
 6. promotion        au run de thèmes suivant, themes.pipeline voit une configuration inconnue du registre :
                     elle est enregistrée (candidat) puis évaluée sur les dernières 24 h ;
                     acceptée -> promue (par_qui = deploiement:<sha>), l'ancienne est archivée ;
@@ -232,7 +232,33 @@ Une configuration déjà connue du registre n'est jamais re-promue automatiqueme
 
 ### Déploiement automatique (`bin/deploy`)
 
-La pile tourne pour l'instant sur un poste Windows : GitHub ne peut pas la redémarrer. `bin/deploy` tourne sur la machine, ne fait rien hors de `main` ou avec des modifications locales, et redéploie si `origin/main` a avancé. **Pour l'instant il est lancé à la main après un merge**, depuis `main` : `git checkout main && bin/deploy`. C'est le seul geste manuel du circuit. La version déployée est notée dans `data/state/deploy_sha` : le script redéploie dès que `origin/main` en diffère, même si on a fait `git pull` avant (`--force` redéploie quoi qu'il arrive). Le déploiement sur Azure est prévu, il remplacera cette étape (la CI publiera l'image et la plateforme la déploiera).
+La pile tourne sur un poste : GitHub ne peut pas la redémarrer. C'est donc le poste qui vient chercher la nouvelle version. `bin/deploy` ne fait rien hors de `main` ou avec des modifications locales. La version déployée est notée dans `data/state/deploy_sha` : le script redéploie dès que `origin/main` en diffère, même si on a fait `git pull` avant. Il enchaîne :
+
+1. **CI du commit visé** (`infra/deploy/ci_gate.py`, API publique de GitHub, sans jeton) : le dernier run du workflow `CI` déclenché par le push sur `main` doit être réussi, image comprise. CI en cours : on attend le passage suivant. CI rouge, ou API illisible : rien ne change et le script sort en erreur. `--force` redéploie la version en place mais ne contourne pas ce contrôle.
+2. **Mise à jour du dépôt et construction de l'image** : les conteneurs en service continuent de tourner. Si la construction échoue, rien n'est redémarré et la version n'est pas notée : nouvel essai au passage suivant.
+3. **Redémarrage au calme** : entre les minutes 3 et 26 ou 33 et 56, et quand aucune collecte, passage qualité ou run de thèmes ne tient son verrou Postgres (si Postgres ne répond pas, la pile est considérée comme libre). Après 20 minutes sans moment libre, le script abandonne et réessaiera.
+
+#### Installer le déploiement sans geste manuel (Linux)
+
+À faire une fois, depuis `main` à jour :
+
+```sh
+bin/deploy-auto installer    # minuteur systemd de l'utilisateur, toutes les 5 min
+bin/deploy-auto etat         # prochain passage et journal des derniers déploiements
+bin/deploy-auto retirer
+```
+
+Après l'installation, un merge dont la CI est verte arrive en production sans commande : déploiement dans les minutes qui suivent la fin de la CI, puis évaluation et promotion au run de thèmes suivant.
+
+Limites :
+
+- le poste doit être allumé, la session ouverte et Docker démarré ;
+- le dépôt déployé est le dépôt de travail : tant qu'il est sur une autre branche que `main` ou contient des modifications, rien n'est déployé ;
+- un échec n'envoie pas d'alerte : il se lit avec `bin/deploy-auto etat` ;
+- le minuteur n'existe que pour Linux. Sur un poste Windows, `bin/deploy` se lance à la main ou avec un planificateur à configurer (non testé) ;
+- `bin/dev` ne met pas à jour `data/state/deploy_sha`.
+
+Le déploiement sur Azure est prévu et remplacera ce mécanisme (la CI publiera l'image et la plateforme la déploiera).
 
 Pas de tâche Cronicle pour ça : il faudrait donner au conteneur l'accès au démon Docker, c'est-à-dire le contrôle de la machine depuis une interface web.
 
