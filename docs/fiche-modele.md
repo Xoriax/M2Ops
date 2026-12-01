@@ -56,7 +56,7 @@ Run 16 (v1), 1er décembre 2026 : **6 articles sur 10 bien placés** (relu par V
 | Proposer une version | tout membre de l'équipe | PR qui modifie `config/clustering.yaml`, avec `bin/snapshot` |
 | Valider techniquement | la CI | évaluation sur les articles d'hier : recalée, la PR ne peut pas être fusionnée |
 | Accepter la version | un autre membre de l'équipe | relecture et merge de la PR |
-| Mettre en production | le pipeline, automatiquement | après déploiement (`bin/deploy`, à la main pour l'instant), évaluée sur les 24 dernières heures puis promue si elle passe les seuils (`par_qui = deploiement:<sha>`) |
+| Mettre en production | le pipeline, automatiquement | après déploiement (`bin/deploy`, automatique sur le poste où le minuteur est installé, si la CI de `main` est verte), évaluée sur les 24 dernières heures puis promue si elle passe les seuils (`par_qui = deploiement:<sha>`) |
 | Revenir en arrière | tout membre de l'équipe, en cas de problème | `themes.registry retour-arriere --par <prenom> --raison "..."`, tracé dans `promotions` |
 | Changer les seuils | l'équipe, ensemble | PR sur `config/evaluation.yaml` |
 

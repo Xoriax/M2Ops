@@ -1,0 +1,60 @@
+#!/bin/sh
+# Deploiement sans geste manuel (Linux) : un minuteur systemd de l'utilisateur lance bin/deploy toutes les 5 min.
+#   bin/deploy-auto installer | etat | retirer | afficher
+# Le minuteur tourne sur le poste et non dans Cronicle : aucun conteneur n'a acces au demon Docker.
+set -e
+cd "$(dirname "$0")/.."
+repo="$(pwd)"
+units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+name=gazette-deploy
+
+service_unit() {
+  cat <<EOF
+[Unit]
+Description=Gazette : deploie origin/main quand sa CI est verte
+
+[Service]
+Type=oneshot
+WorkingDirectory=$repo
+ExecStart=$repo/bin/deploy
+TimeoutStartSec=45min
+EOF
+}
+
+timer_unit() {
+  cat <<EOF
+[Unit]
+Description=Gazette : cherche une version a deployer toutes les 5 min
+
+[Timer]
+OnStartupSec=2min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target
+EOF
+}
+
+case "${1:-}" in
+  afficher)
+    service_unit; echo; timer_unit ;;
+  installer)
+    command -v systemctl >/dev/null 2>&1 || { echo "systemd introuvable : installation prevue pour Linux" >&2; exit 1; }
+    case "$repo" in *[[:space:]%]*) echo "chemin du depot non pris en charge : $repo" >&2; exit 1 ;; esac
+    mkdir -p "$units"
+    service_unit > "$units/$name.service"
+    timer_unit > "$units/$name.timer"
+    systemctl --user daemon-reload
+    systemctl --user enable --now "$name.timer"
+    echo "installe. Suivi : bin/deploy-auto etat" ;;
+  etat)
+    systemctl --user list-timers "$name.timer" --no-pager
+    journalctl --user -u "$name.service" -n 20 --no-pager ;;
+  retirer)
+    systemctl --user disable --now "$name.timer"
+    rm -f "$units/$name.service" "$units/$name.timer"
+    systemctl --user daemon-reload
+    echo "retire : bin/deploy ne se lance plus qu'a la main" ;;
+  *)
+    echo "usage : bin/deploy-auto installer | etat | retirer | afficher" >&2; exit 2 ;;
+esac
