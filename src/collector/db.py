@@ -10,6 +10,7 @@ MIGRATIONS_DIR = Path(os.environ.get("MIGRATIONS_DIR", "infra/db/migrations"))
 MIGRATION_LOCK = 720301
 COLLECT_LOCK = 720302
 QUALITY_LOCK = 720303
+THEMES_LOCK = 720304
 
 
 def connect(url=None):

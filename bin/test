@@ -4,5 +4,6 @@ set -e
 cd "$(dirname "$0")/.."
 # meme raison que dans bin/dev : data/ doit appartenir a l'utilisateur courant, pas a root
 mkdir -p data
+export GIT_SHA="$(git describe --always --dirty 2>/dev/null || echo dev)"
 [ -f .env ] || cp .env.example .env
 docker compose run --build --rm --entrypoint sh -e RUN_LIVE="${RUN_LIVE:-0}" cronicle -c "ruff check . && python -m pytest -q"

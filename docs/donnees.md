@@ -6,7 +6,7 @@
 |---|---|---|
 | Bronze | `data/bronze/articles_bruts/` | Items tels que reçus, jamais réécrits |
 | Silver | Postgres : `articles_propres`, `rejets` | Articles triés et normalisés, rejets avec leur règle |
-| Gold | à construire (TD 5 et suivants) | Thèmes et éditions |
+| Gold | Postgres : `runs`, `themes`, `articles_themes` (cache : `embeddings`) ; `data/runs/<id>/` | Thèmes du jour et le run qui les a produits ([docs/mlops.md](mlops.md)). Éditions : TD suivants |
 
 ## Items bruts : `data/bronze/articles_bruts/<source>/<id>.json`
 

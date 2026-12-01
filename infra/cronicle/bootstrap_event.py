@@ -1,4 +1,4 @@
-"""Cree ou synchronise les evenements Cronicle : collecte toutes les 30 minutes, puis qualite.
+"""Cree ou synchronise les evenements Cronicle : collecte toutes les 30 minutes, puis qualite, puis themes.
 
 Le depot fait foi : planning et script sont reecrits a chaque demarrage.
 """
@@ -14,6 +14,7 @@ LEGACY_IDS = [f"gazettecollect{n}" for n in range(1, 5)]  # ancien planning de 4
 # collecte, puis alerte webhook (si ALERT_WEBHOOK_URL) ; le code de sortie de la collecte est conserve
 SCRIPT = "#!/bin/sh\ncd /app\npython -m collector.collect\nrc=$?\npython -m collector.alert $rc\nexit $rc\n"
 QUALITY_SCRIPT = "#!/bin/sh\ncd /app\nexec python -m quality.pipeline\n"
+THEMES_SCRIPT = "#!/bin/sh\ncd /app\nexec python -m themes.pipeline\n"
 COMMON = {
     "enabled": 1,
     "category": "general",
@@ -26,8 +27,12 @@ COMMON = {
     "timeout": 1800,
 }
 EVENTS = [
-    # sans horaire : lancee par la collecte (reussie ou non). Creee en premier, car la collecte y fait reference
+    # sans horaire, chaque evenement lance le suivant (reussi ou non : un controle faux n'empeche pas les themes).
+    # Crees dans l'ordre inverse de la chaine, car un evenement doit exister avant qu'on y fasse reference.
+    {**COMMON, "id": "gazettethemes", "title": "Gazette : themes du jour apres chaque passage qualite",
+     "timing": False, "params": {"script": THEMES_SCRIPT, "annotate": 1, "json": 0}},
     {**COMMON, "id": "gazettequalite", "title": "Gazette : qualite apres chaque collecte", "timing": False,
+     "chain": "gazettethemes", "chain_error": "gazettethemes",
      "params": {"script": QUALITY_SCRIPT, "annotate": 1, "json": 0}},
     {**COMMON, "id": "gazettecollect", "title": "Gazette : collecte toutes les 30 min",
      "timing": {"minutes": [0, 30]}, "chain": "gazettequalite", "chain_error": "gazettequalite",
@@ -84,7 +89,7 @@ def main():
     for _ in range(60):  # Cronicle met jusqu'a ~1 min a devenir primaire, et refuse les ecritures avant
         error = sync(sid)
         if error is None:
-            print("[bootstrap] evenements synchronises (collecte toutes les 30 min, puis qualite)")
+            print("[bootstrap] evenements synchronises (collecte toutes les 30 min, puis qualite, puis themes)")
             return 0
         print(f"[bootstrap] attente : {error}")
         time.sleep(3)
