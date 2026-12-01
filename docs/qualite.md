@@ -112,7 +112,7 @@ Ils tournent après chaque collecte (événement Cronicle `gazettequalite`, ench
 
 **Pourquoi des assertions maison :** neuf faits sur deux tables, en SQL et Python que l'équipe sait lire. Great Expectations ou Soda ajouteraient des dépendances et une configuration plus longue que les contrôles.
 
-- **Métriques :** http://127.0.0.1:9108/metrics, au format Prometheus.
+- **Métriques :** http://127.0.0.1:9108/metrics, au format Prometheus. `gazette_qualite_rejets_par_regle` donne les 14 règles, zéros compris. `gazette_qualite_rejets` détaille par règle et par source, sans les zéros. Le tableau « Par règle » du rapport liste aussi les 14 règles.
 - **Alerte :** webhook Discord (`ALERT_WEBHOOK_URL`), seulement quand un contrôle devient faux puis quand il redevient vrai. Un envoi raté est retenté au passage suivant.
 - **Rapport :** `data/rapports/qualite-YYYY-MM-DD.md`, réécrit à chaque passage, un fichier par jour.
 

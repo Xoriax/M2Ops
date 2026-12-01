@@ -210,6 +210,22 @@ def test_report_counts_by_rule_and_source(silver):
     assert top.count("| R0") == 5
 
 
+def test_report_and_metrics_list_every_rule_even_at_zero(silver):
+    _, store = silver
+    play(silver, [raw("quiz", "News Quiz for Nov. 28, 2026"), raw("ok", "A real story today")])
+    report_text = (store.root / "rapports" / "qualite-2026-11-30.md").read_text(encoding="utf-8")
+    by_rule = report_text.split("### Par règle")[1].split("###")[0]
+    rows = [line.split("|")[1:3] for line in by_rule.splitlines() if line.startswith("| R")]
+    counts = {rule.strip(): int(n) for rule, n in rows if rule.strip() != "Règle"}
+    assert counts == {rule: int(rule == "R03_jeux") for rule in RULES.ids} and len(counts) == 14
+    assert "| R01_publi | 0 | 0% | 0% | - |" in by_rule
+
+    prom = (store.root / "metrics" / "qualite.prom").read_text(encoding="utf-8")
+    samples = [line for line in prom.splitlines() if line.startswith("gazette_qualite_rejets_par_regle{")]
+    assert sorted(samples) == sorted(
+        f'gazette_qualite_rejets_par_regle{{regle="{rule}"}} {int(rule == "R03_jeux")}' for rule in RULES.ids)
+
+
 def test_metrics_are_served_over_http(silver, monkeypatch):
     _, store = silver
     play(silver, fixture_items())

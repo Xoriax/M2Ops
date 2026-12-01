@@ -27,7 +27,12 @@ def load(conn, start, end):
     return kept, rejected
 
 
-def build(conn, passage, checks, now):
+def _all_rules(rule_ids, counts):
+    """(regle, rejets) pour chaque regle, zeros compris, les plus bloquantes d'abord."""
+    return sorted(((r, counts[r]) for r in set(rule_ids) | set(counts)), key=lambda x: (-x[1], x[0]))
+
+
+def build(conn, passage, checks, now, rule_ids):
     """Retourne (jour, markdown). Le jour est celui de Paris."""
     local = now.astimezone(PARIS)
     start = local.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -61,8 +66,8 @@ def build(conn, passage, checks, now):
             "### Par règle", "",
             *_table(["Règle", "Rejets", "Part des entrés", "Part des rejets", "Sources"],
                     [[rule, n, _pct(n, total), _pct(n, n_rej),
-                      ", ".join(f"{s} {k}" for s, k in rule_sources[rule].most_common())]
-                     for rule, n in by_rule.most_common()]), "",
+                      ", ".join(f"{s} {k}" for s, k in rule_sources[rule].most_common()) or "-"]
+                     for rule, n in _all_rules(rule_ids, by_rule)]), "",
             "### Les cinq rejets les plus fréquents (règle et source)", "",
             *_table(["Règle", "Source", "Rejets"],
                     [[rule, src, n] for (rule, src), n in
@@ -81,7 +86,7 @@ def _label(value):
     return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
 
 
-def metrics(conn, passage, checks, window_h, now):
+def metrics(conn, passage, checks, window_h, now, rule_ids):
     """Metriques Prometheus. Les items portent sur les dernieres window_h heures."""
     kept, rejected = load(conn, now - timedelta(hours=window_h), now + timedelta(minutes=1))
     out = []
@@ -102,6 +107,9 @@ def metrics(conn, passage, checks, window_h, now):
     gauge("gazette_qualite_rejets", f"Rejets sur {window_h} h, par regle et source.",
           [({"regle": r, "source": s}, n)
            for (r, s), n in sorted(Counter((x["regle"], x["source"]) for x in rejected).items())])
+    # metrique a part : ajouter des zeros par source dans la precedente donnerait une serie par couple
+    gauge("gazette_qualite_rejets_par_regle", f"Rejets sur {window_h} h, pour chaque regle, zeros compris.",
+          [({"regle": r}, n) for r, n in sorted(_all_rules(rule_ids, Counter(x["regle"] for x in rejected)))])
     gauge("gazette_qualite_controle_ok", "1 si le fait est vrai.", [({"controle": c.name}, int(c.ok)) for c in checks])
     gauge("gazette_qualite_controle_valeur", "Valeur mesuree.", [({"controle": c.name}, c.value) for c in checks])
     return "\n".join(out) + "\n"
