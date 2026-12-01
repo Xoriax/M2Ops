@@ -28,12 +28,20 @@ COPY --from=cronicle-build --chown=app:app /opt/cronicle /opt/cronicle
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+# modele d'embedding telecharge a la construction, a la revision fixee dans la config : les runs restent hors ligne
+ENV HF_HOME=/opt/hf
+COPY config/clustering.yaml ./config/clustering.yaml
+RUN python -c "import yaml; from sentence_transformers import SentenceTransformer; m = yaml.safe_load(open('config/clustering.yaml'))['modele']; SentenceTransformer(m['nom'], revision=m['revision'])"     && chmod -R a+rX /opt/hf
+ENV HF_HUB_OFFLINE=1
 COPY --chown=app:app config ./config
 COPY --chown=app:app src ./src
 COPY --chown=app:app infra ./infra
 RUN chmod +x infra/cronicle/entrypoint.sh \
     && mkdir -p /app/data /opt/cronicle/data /opt/cronicle/logs /opt/cronicle/queue \
     && chown app:app /app /app/data /opt/cronicle/data /opt/cronicle/logs /opt/cronicle/queue
+# version du code, enregistree dans chaque run de themes (la CI passe le sha du commit)
+ARG GIT_SHA=dev
+ENV GIT_SHA=$GIT_SHA
 USER app
 EXPOSE 3012
 ENTRYPOINT ["./infra/cronicle/entrypoint.sh"]

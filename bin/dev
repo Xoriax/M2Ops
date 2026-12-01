@@ -4,5 +4,6 @@ set -e
 cd "$(dirname "$0")/.."
 # cree data/ avant Docker : sinon Docker Engine (Linux) le cree en root et l'utilisateur app ne peut pas y ecrire
 mkdir -p data
+export GIT_SHA="$(git describe --always --dirty 2>/dev/null || echo dev)"
 [ -f .env ] || { cp .env.example .env; echo "[bin/dev] .env cree depuis .env.example (pensez a changer CRONICLE_ADMIN_PASSWORD)"; }
 exec docker compose up --build "$@"

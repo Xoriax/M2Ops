@@ -3,6 +3,8 @@ services:
     build:
       context: .
       target: dev
+      args:
+        GIT_SHA: ${GIT_SHA:-dev}   # version du code tracee dans chaque run de themes (bin/dev et bin/test la fixent)
     hostname: cronicle
     env_file:
       - .env
