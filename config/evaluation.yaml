@@ -1,0 +1,17 @@
+# Evaluation automatique de chaque run de themes. Documentation : docs/mlops.md, docs/fiche-modele.md
+# Bornes : {min: x} ou {max: x}, sur les metriques du run (table runs, colonne metriques).
+
+# Garde-fous : une seule borne franchie et le run est "recale" (ses themes ne vont pas en base).
+seuils:
+  silhouette: {min: 0.10}        # groupes a peine distincts en dessous
+  part_bruit: {max: 0.80}        # 8 articles sur 10 sans theme : le regroupement n'a rien trouve
+  part_plus_gros: {max: 0.25}    # un theme geant qui avale le quart des articles classes
+  n_themes: {min: 5, max: 40}    # une gazette avec 2 themes, ou 60, n'est pas lisible
+
+# Derive : borne franchie "jours" jours de suite (aujourd'hui compris, jours calendaires a Paris)
+# -> verdict "revue" : les themes vont en base, mais une alerte demande une relecture ou un ajustement.
+derive:
+  jours: 2
+  seuils:
+    part_bruit: {max: 0.65}
+    silhouette: {min: 0.15}
