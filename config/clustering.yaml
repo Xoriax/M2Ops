@@ -20,3 +20,21 @@ nommage:
   n_mots: 5          # mots-cles gardes par theme (c-TF-IDF)
   n_mots_nom: 3      # mots repris dans le nom
   mots_vides: [said, says, new, year, years, just, like, people, time, day, week, news, live, video, update, updates]
+
+# Rubriques fixes de la gazette. Chaque article va a la rubrique dont la description est la plus proche
+# (meme modele, sans entrainement), chaque theme a la rubrique majoritaire de ses articles.
+# Les descriptions sont en anglais, comme les articles. Modifier une description change la version.
+rubriques:
+  prefixe: "News about "
+  liste:
+    entertainment: "entertainment, movies, music, celebrities, TV"
+    politics: "politics, government, elections, Congress"
+    business: "business, economy, companies, markets"
+    tech: "technology, AI, software, gadgets"
+    food: "food, restaurants, cooking, recipes"
+    health: "health, medicine, disease, hospitals"
+    lifestyle: "lifestyle, travel, fashion, home, holidays"
+    science: "science, research, space, climate, weather, storms, earthquakes, natural disasters"
+    sports: "sports, football, basketball, games, athletes"
+    world: "world news, international affairs, war, foreign countries"
+    crime: "crime, police, courts, accidents, local incidents"
