@@ -33,6 +33,11 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: python -m pytest -q
+      # Evaluation de config/clustering.yaml sur les articles d'hier (eval/snapshot.jsonl.gz) : recalee, la PR echoue
+      - name: Evaluation du modele candidat
+        run: python -m themes.evaluate verifier
+        env:
+          PYTHONPATH: src
 
   image:
     name: build + push image
